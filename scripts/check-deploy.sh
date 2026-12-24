@@ -3,7 +3,7 @@
 # cluster and checks it as a user would: migrated before it serves, the API
 # reachable, the management port not, every role ready, and no request
 # failing through a rolling release.
-# Usage: make docker IMAGE=app:check && scripts/check-deploy.sh
+# Usage: make docker IMAGE=app:check && bash scripts/check-deploy.sh
 # KIND_NODE_IMAGE and KIND_CONFIG pick another node image and cluster
 # configuration; KEEP=1 keeps the cluster.
 set -euo pipefail

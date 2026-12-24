@@ -43,7 +43,7 @@ kubectl apply -f deploy/k8s/app.yaml
 需要 Docker、kind、helm、kubectl：
 
 ```sh
-make docker IMAGE=app:check && scripts/check-deploy.sh
+make docker IMAGE=app:check && bash scripts/check-deploy.sh
 ```
 
 脚本在一次性的 kind 集群里部署 Chart，检查迁移、探针、API 和管理端口，并确认滚动发布期间没有请求失败。CI 运行同一个脚本。

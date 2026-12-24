@@ -30,7 +30,8 @@ import (
 
 // Name is the program's name. It names the service in traces, prefixes its
 // Redis keys, and in capitals its environment variables (APP_DB_DSN sets
-// db.dsn). Give every service sharing a Redis its own.
+// db.dsn). Give every service sharing a Redis its own. Change it with
+// scripts/rename.sh, which also changes the variables written elsewhere.
 const Name = "app"
 
 // Options is the program's options object. The start-up pipeline declares,

@@ -13,10 +13,17 @@ cd shop
 git init && make lint test build
 ```
 
-`gonew` 会改好 `go.mod` 和全部 import。之后按需要改这几处：
+`gonew` 会改好 `go.mod` 和全部 import。接着给程序改名（默认叫 `app`）：
 
-- `internal/bootstrap/options.go` 的 `Name`（默认 `app`）：决定环境变量前缀（`APP_`）、Redis 键前缀和追踪里的服务名。改名后，把配置注释、`cmd/app/main_test.go` 和 `create_user.go` 里的 `APP_` 一并改掉。
-- 本 README，以及 `.github/workflows/ci.yml` 里的 `instantiate` 任务、`scripts/check-instantiate.sh` 和 `docs/sync.md`：只对模板自身有意义，可删除。
+```sh
+bash scripts/rename.sh shop
+```
+
+名字决定环境变量前缀（`shop` 对应 `SHOP_`）、Redis 键前缀和追踪里的服务名；脚本会改好代码、配置、文档和 Helm Chart 里的每一处。共用一个 Redis 的服务必须各用各的名字。目录名 `cmd/app`、Chart 名和本地数据库名 `app` 不受影响，可以不改。
+
+以下只对模板自身有意义，新项目里可以删除或改写：
+
+- 本 README，以及 `.github/workflows/ci.yml` 里的 `instantiate` 任务、`scripts/check-instantiate.sh` 和 `docs/sync.md`。
 
 ## 本地运行
 

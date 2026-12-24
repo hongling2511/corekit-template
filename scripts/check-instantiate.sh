@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes a new project from the committed state of this template, as `gonew`
-# does for a user, and runs its lint, tests and build.
+# does for a user, renames it, and runs its lint, tests and build.
 # Usage: scripts/check-instantiate.sh [target...]   (default: lint test build)
 set -euo pipefail
 
@@ -29,6 +29,11 @@ cd shop
 [[ $(go list -m) == "$new" ]] || { echo "go.mod still names $(go list -m)" >&2; exit 1; }
 if grep -rn --include='*.go' --include=go.mod "\"$template" .; then
   echo "the template's module path is left in the new project" >&2
+  exit 1
+fi
+bash scripts/rename.sh order-service
+if grep -rn --exclude-dir=.git "\bAPP_" .; then
+  echo "the template's environment prefix is left in the new project" >&2
   exit 1
 fi
 git init -q . # the linters and the build stamp expect a repository

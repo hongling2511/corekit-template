@@ -41,7 +41,7 @@ jobs:
           make manifests
           git diff --exit-code
       - run: make docker IMAGE=app:check
-      - run: scripts/check-deploy.sh
+      - run: bash scripts/check-deploy.sh # gonew keeps no execute bits
 
   # The template's own check: a project made from it passes lint, test and
   # build untouched. Delete this job, and the script, in a new project.
