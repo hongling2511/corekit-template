@@ -44,10 +44,11 @@ run:
 docker:
 	docker build $(if $(GOPROXY),--build-arg GOPROXY=$(GOPROXY)) -t $(IMAGE) .
 
-# The plain manifests in deploy/k8s, from the Helm chart.
+# The plain manifests in deploy/k8s, from the Helm chart; without blank
+# lines, which differ between Helm versions.
 manifests:
-	helm template app deploy/helm/app --set existingSecret=app-secrets --no-hooks > deploy/k8s/app.yaml
-	helm template app deploy/helm/app --set existingSecret=app-secrets --show-only templates/migrate.yaml > deploy/k8s/migrate.yaml
+	helm template app deploy/helm/app --set existingSecret=app-secrets --no-hooks | sed '/^$$/d' > deploy/k8s/app.yaml
+	helm template app deploy/helm/app --set existingSecret=app-secrets --show-only templates/migrate.yaml | sed '/^$$/d' > deploy/k8s/migrate.yaml
 
 $(GOLANGCI_LINT):
 	GOBIN=$(dir $@) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
