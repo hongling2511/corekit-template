@@ -1,0 +1,81 @@
+image:
+  repository: app
+  tag: "" # the chart's appVersion when empty
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The prefix of the program's environment variables: bootstrap.Name in capitals.
+envPrefix: APP
+
+# The configuration file, in a ConfigMap. Never a secret: the chart refuses
+# db.dsn, redis.password and auth.jwt.key here.
+config:
+  log:
+    level: info
+  db:
+    driver: mysql
+  redis:
+    addr: redis:6379
+  middleware:
+    enabled: [auth, authz, timeout]
+  shutdown:
+    timeout: 30s
+    # Old pods go on serving this long after they are told to stop, while
+    # the cluster stops sending them requests.
+    drain_window: 5s
+
+# The secrets, as environment variables of the pods. In production name a
+# Secret made outside the chart, with the keys APP_DB_DSN, APP_AUTH_JWT_KEY
+# and, if Redis has one, APP_REDIS_PASSWORD. Otherwise the chart makes one
+# from the values below, which Helm then also keeps in its release record.
+existingSecret: ""
+secrets:
+  dbDSN: ""
+  jwtKey: "" # at least 32 bytes
+  redisPassword: ""
+
+serve:
+  replicas: 2
+  resources:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {memory: 256Mi}
+worker:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {memory: 256Mi}
+cron:
+  enabled: true
+  replicas: 1 # more are safe: each run time runs at most once
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# Runs before the new version's pods start; when it fails, the release does
+# and the old version stays. So a migration must suit the old version too.
+migrate:
+  enabled: true
+  timeoutSeconds: 300
+
+# Longer than config.shutdown.timeout.
+terminationGracePeriodSeconds: 40
+
+# The API only. The management port is reached on the pods alone, by the
+# probes and the metrics scraper.
+service:
+  type: ClusterIP
+  port: 80
+  nodePort: null
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: app.example.com
+  tlsSecret: ""
+
+# Such as prometheus.io/scrape, prometheus.io/port: "8081".
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

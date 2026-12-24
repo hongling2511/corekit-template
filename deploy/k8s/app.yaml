@@ -1,0 +1,279 @@
+---
+# Source: app/templates/config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app
+  labels:
+    app.kubernetes.io/name: app
+    app.kubernetes.io/instance: app
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+data:
+  config.yaml: |
+    db:
+      driver: mysql
+    log:
+      level: info
+    middleware:
+      enabled:
+      - auth
+      - authz
+      - timeout
+    redis:
+      addr: redis:6379
+    shutdown:
+      drain_window: 5s
+      timeout: 30s
+---
+# Source: app/templates/service.yaml
+# Only the API: the management port (probes, metrics, pprof) stays off
+# every Service and Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+  labels:
+    app.kubernetes.io/name: app
+    app.kubernetes.io/instance: app
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: app
+    app.kubernetes.io/instance: app
+    app.kubernetes.io/component: serve
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Source: app/templates/roles.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-serve
+  labels:
+    app.kubernetes.io/name: app
+    app.kubernetes.io/instance: app
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: serve
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app
+      app.kubernetes.io/instance: app
+      app.kubernetes.io/component: serve
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app
+        app.kubernetes.io/instance: app
+        app.kubernetes.io/version: "0.1.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: serve
+      annotations:
+        # A changed configuration or secret starts new pods.
+        checksum/config: 65656ed5489faeb60620729eacd976ef084969aa9d11c59007a18ca3820bc93e
+        checksum/secrets: f5ac9a911571d1c1aac1766c83f154e0651466a3ff9460fcbc4ce0eaf878fd69
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: serve
+          image: app:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: [serve, --config=/etc/app/config.yaml, "--http.addr=:8080", "--admin.addr=:8081"]
+          envFrom:
+            - secretRef: {name: app-secrets}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: admin, containerPort: 8081}
+          startupProbe:
+            httpGet: {path: /livez, port: admin}
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /livez, port: admin}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /readyz, port: admin}
+            periodSeconds: 5
+            timeoutSeconds: 2 # past admin.readiness_timeout, so the answer names the failed check
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/app, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: app}
+---
+# Source: app/templates/roles.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-worker
+  labels:
+    app.kubernetes.io/name: app
+    app.kubernetes.io/instance: app
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app
+      app.kubernetes.io/instance: app
+      app.kubernetes.io/component: worker
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app
+        app.kubernetes.io/instance: app
+        app.kubernetes.io/version: "0.1.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: worker
+      annotations:
+        # A changed configuration or secret starts new pods.
+        checksum/config: 65656ed5489faeb60620729eacd976ef084969aa9d11c59007a18ca3820bc93e
+        checksum/secrets: f5ac9a911571d1c1aac1766c83f154e0651466a3ff9460fcbc4ce0eaf878fd69
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: worker
+          image: app:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: [worker, --config=/etc/app/config.yaml, "--http.addr=:8080", "--admin.addr=:8081"]
+          envFrom:
+            - secretRef: {name: app-secrets}
+          ports:
+            - {name: admin, containerPort: 8081}
+          startupProbe:
+            httpGet: {path: /livez, port: admin}
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /livez, port: admin}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /readyz, port: admin}
+            periodSeconds: 5
+            timeoutSeconds: 2 # past admin.readiness_timeout, so the answer names the failed check
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/app, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: app}
+---
+# Source: app/templates/roles.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-cron
+  labels:
+    app.kubernetes.io/name: app
+    app.kubernetes.io/instance: app
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: cron
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app
+      app.kubernetes.io/instance: app
+      app.kubernetes.io/component: cron
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app
+        app.kubernetes.io/instance: app
+        app.kubernetes.io/version: "0.1.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: cron
+      annotations:
+        # A changed configuration or secret starts new pods.
+        checksum/config: 65656ed5489faeb60620729eacd976ef084969aa9d11c59007a18ca3820bc93e
+        checksum/secrets: f5ac9a911571d1c1aac1766c83f154e0651466a3ff9460fcbc4ce0eaf878fd69
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: cron
+          image: app:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: [cron, --config=/etc/app/config.yaml, "--http.addr=:8080", "--admin.addr=:8081"]
+          envFrom:
+            - secretRef: {name: app-secrets}
+          ports:
+            - {name: admin, containerPort: 8081}
+          startupProbe:
+            httpGet: {path: /livez, port: admin}
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /livez, port: admin}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /readyz, port: admin}
+            periodSeconds: 5
+            timeoutSeconds: 2 # past admin.readiness_timeout, so the answer names the failed check
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/app, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: app}

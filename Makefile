@@ -4,11 +4,13 @@
 GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION   := v1.10.0
 
+IMAGE ?= app:latest
+
 BIN           := $(CURDIR)/bin
 GOLANGCI_LINT := $(BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
 GOVULNCHECK   := $(BIN)/govulncheck-$(GOVULNCHECK_VERSION)/govulncheck
 
-.PHONY: build test lint gen run docker up down
+.PHONY: build test lint gen run docker manifests up down
 
 build:
 	go build -o $(BIN)/app ./cmd/app
@@ -38,8 +40,14 @@ run:
 	go run ./cmd/app migrate -c configs/dev.yaml
 	go run ./cmd/app serve -c configs/dev.yaml
 
+# One image for every role. GOPROXY goes through to the build.
 docker:
-	@echo "docker: no image to build yet"
+	docker build $(if $(GOPROXY),--build-arg GOPROXY=$(GOPROXY)) -t $(IMAGE) .
+
+# The plain manifests in deploy/k8s, from the Helm chart.
+manifests:
+	helm template app deploy/helm/app --set existingSecret=app-secrets --no-hooks > deploy/k8s/app.yaml
+	helm template app deploy/helm/app --set existingSecret=app-secrets --show-only templates/migrate.yaml > deploy/k8s/migrate.yaml
 
 $(GOLANGCI_LINT):
 	GOBIN=$(dir $@) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)

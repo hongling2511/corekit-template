@@ -1,0 +1,2 @@
+# Only what git ignores: a tracked file left out would mark every build as modified.
+bin

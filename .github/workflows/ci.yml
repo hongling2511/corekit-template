@@ -30,6 +30,19 @@ jobs:
       - run: make test
       - run: make build
 
+  deploy:
+    name: image and chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: helm lint deploy/helm/app --set existingSecret=app-secrets
+      - name: Check the plain manifests are up to date
+        run: |
+          make manifests
+          git diff --exit-code
+      - run: make docker IMAGE=app:check
+      - run: scripts/check-deploy.sh
+
   # The template's own check: a project made from it passes lint, test and
   # build untouched. Delete this job, and the script, in a new project.
   instantiate:

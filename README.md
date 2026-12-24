@@ -62,6 +62,7 @@ curl -s localhost:8080/login -H 'Content-Type: application/json' -d '{"user_id":
 | `internal/task`、`internal/job` | 异步任务、定时任务 |
 | `internal/errcode` | 业务错误码（`11xxxx` 起） |
 | `migrations` | 数据库迁移，MySQL 与 PostgreSQL 各一份，编译进二进制 |
+| `deploy` | Helm Chart、由它生成的 K8s 清单、本地集群配置 |
 | `configs`、`docs` | 配置样例、文档 |
 
 handler → service → store 的方向由 `make lint` 检查。
@@ -78,6 +79,7 @@ handler → service → store 的方向由 `make lint` 检查。
 
 ## 更多文档
 
+- [构建镜像、部署到 Kubernetes](docs/deploy.md)
 - [拆成多个二进制](docs/binaries.md)
 - [把一份数据扇出到多个下游](docs/fan-out.md)
 - [与 corekit 样例保持同步](docs/sync.md)（仅模板维护者）
