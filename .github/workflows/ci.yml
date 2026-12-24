@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: lint, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@v4
+        with:
+          path: bin
+          key: tools-${{ runner.os }}-${{ hashFiles('Makefile', 'go.mod') }}
+      - run: make lint
+      - name: Check generated code is up to date
+        run: |
+          make gen
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+      - run: make test
+      - run: make build
+
+  # The template's own check: a project made from it passes lint, test and
+  # build untouched. Delete this job, and the script, in a new project.
+  instantiate:
+    if: github.repository == 'hongling2511/corekit-template'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: scripts/check-instantiate.sh

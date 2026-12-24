@@ -1,0 +1,143 @@
+package store
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/hongling2511/corekit-template/internal/errcode"
+	"github.com/hongling2511/corekit-template/internal/model"
+	"github.com/hongling2511/corekit-template/migrations"
+	"github.com/hongling2511/corekit/db"
+	"github.com/hongling2511/corekit/errx"
+)
+
+// The database store is tested against each database the program supports,
+// a real server in a container, each test on a fresh database brought to
+// the latest version: the same tests, whatever the driver.
+func TestUserDBStore(t *testing.T) {
+	for _, driver := range []string{"mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			testUserDBStore(t, driver, dbServers[driver].Get(t.Context(), t))
+		})
+	}
+}
+
+func testUserDBStore(t *testing.T, driver string, srv dbServer) {
+	ctx := context.Background()
+	open := func(t *testing.T) *gorm.DB {
+		t.Helper()
+		opts := db.NewOptions()
+		opts.Driver = driver
+		opts.DSN = srv.NewDatabase(t.Context(), t)
+		g, err := db.Open(ctx, opts, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close(ctx, g) })
+		return g
+	}
+	newStore := func(t *testing.T) *UserDBStore {
+		t.Helper()
+		g := open(t)
+		files, err := migrations.For(driver)
+		require.NoError(t, err)
+		require.NoError(t, db.Migrate(ctx, g, files))
+		return NewUserDBStore(db.NewTxManager(g))
+	}
+
+	t.Run("creates, lists and gets users", func(t *testing.T) {
+		s := newStore(t)
+
+		ada, err := s.Create(ctx, "ada")
+		require.NoError(t, err)
+		bob, err := s.Create(ctx, "bob")
+		require.NoError(t, err)
+
+		assert.NotEqual(t, ada.ID, bob.ID)
+		got, err := s.Get(ctx, ada.ID)
+		require.NoError(t, err)
+		assert.Equal(t, model.User{ID: ada.ID, Name: "ada"}, got)
+		users, err := s.List(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []model.User{ada, bob}, users, "creation order")
+	})
+	t.Run("lists none as empty", func(t *testing.T) {
+		users, err := newStore(t).List(ctx)
+
+		require.NoError(t, err)
+		assert.Empty(t, users)
+	})
+	t.Run("updates a user, unchanged or not", func(t *testing.T) {
+		s := newStore(t)
+		ada, err := s.Create(ctx, "ada")
+		require.NoError(t, err)
+
+		require.NoError(t, s.Update(ctx, model.User{ID: ada.ID, Name: "ada lovelace"}))
+		require.NoError(t, s.Update(ctx, model.User{ID: ada.ID, Name: "ada lovelace"}), "an unchanged row is still found")
+
+		got, err := s.Get(ctx, ada.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "ada lovelace", got.Name)
+	})
+	t.Run("deletes a user", func(t *testing.T) {
+		s := newStore(t)
+		ada, err := s.Create(ctx, "ada")
+		require.NoError(t, err)
+
+		require.NoError(t, s.Delete(ctx, ada.ID))
+
+		_, err = s.Get(ctx, ada.ID)
+		assert.ErrorIs(t, err, errcode.ErrUserNotFound)
+	})
+	t.Run("reads, updates and deletes a user whose ID is past the signed 64-bit range", func(t *testing.T) {
+		// Both schemas hold every unsigned 64-bit key, as MySQL's BIGINT UNSIGNED does.
+		s := newStore(t)
+		const big = "9223372036854775808" // 2^63
+		key, _ := strconv.ParseUint(big, 10, 64)
+		require.NoError(t, s.tx.Conn(ctx).Exec("INSERT INTO users (id, name) VALUES (?, ?)", key, "existing").Error)
+
+		users, err := s.List(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []model.User{{ID: big, Name: "existing"}}, users)
+		got, err := s.Get(ctx, big)
+		require.NoError(t, err)
+		assert.Equal(t, model.User{ID: big, Name: "existing"}, got)
+		require.NoError(t, s.Update(ctx, model.User{ID: big, Name: "renamed"}))
+		got, err = s.Get(ctx, big)
+		require.NoError(t, err)
+		assert.Equal(t, "renamed", got.Name)
+		require.NoError(t, s.Delete(ctx, big))
+		_, err = s.Get(ctx, big)
+		assert.ErrorIs(t, err, errcode.ErrUserNotFound)
+	})
+	t.Run("reports a missing user as not found", func(t *testing.T) {
+		s := newStore(t)
+
+		for _, id := range []string{"42", "0", "-1", "abc", "99999999999999999999", "9223372036854775808", "01", "+1"} {
+			_, getErr := s.Get(ctx, id)
+			updateErr := s.Update(ctx, model.User{ID: id, Name: "x"})
+			deleteErr := s.Delete(ctx, id)
+			for _, err := range []error{getErr, updateErr, deleteErr} {
+				assert.Equal(t, errcode.ErrUserNotFound, errx.Translate(err), id)
+			}
+		}
+	})
+	t.Run("reports a database failure as the database error code", func(t *testing.T) {
+		s := NewUserDBStore(db.NewTxManager(open(t))) // never migrated: there is no users table
+
+		_, listErr := s.List(ctx)
+		_, getErr := s.Get(ctx, "1")
+		_, createErr := s.Create(ctx, "ada")
+		updateErr := s.Update(ctx, model.User{ID: "1", Name: "x"})
+		deleteErr := s.Delete(ctx, "1")
+
+		for _, err := range []error{listErr, getErr, createErr, updateErr, deleteErr} {
+			require.Error(t, err)
+			assert.Equal(t, errx.ErrDatabase, errx.Translate(err))
+			assert.Contains(t, err.Error(), "users", "the cause stays in the error, for the log")
+		}
+	})
+}

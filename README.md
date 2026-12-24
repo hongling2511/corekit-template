@@ -1,3 +1,84 @@
 # corekit-template
 
-[corekit](https://github.com/hongling2511/corekit) 的项目模板仓库。
+用 [corekit](https://github.com/hongling2511/corekit) 写后端服务的项目模板：一个能直接运行的小业务（用户与密钥的增删改查、登录与按角色鉴权、一个异步任务、一个定时清理任务）。新项目从修改它开始。
+
+## 新建项目
+
+需要 Go 1.26 以上；测试和本地运行还需要 Docker。
+
+```sh
+go install golang.org/x/tools/cmd/gonew@latest
+gonew github.com/hongling2511/corekit-template example.com/acme/shop
+cd shop
+git init && make lint test build
+```
+
+`gonew` 会改好 `go.mod` 和全部 import。之后按需要改这几处：
+
+- `internal/bootstrap/options.go` 的 `Name`（默认 `app`）：决定环境变量前缀（`APP_`）、Redis 键前缀和追踪里的服务名。改名后，把配置注释、`cmd/app/main_test.go` 和 `create_user.go` 里的 `APP_` 一并改掉。
+- 本 README，以及 `.github/workflows/ci.yml` 里的 `instantiate` 任务、`scripts/check-instantiate.sh` 和 `docs/sync.md`：只对模板自身有意义，可删除。
+
+## 本地运行
+
+```sh
+make up     # 用 Docker 启动 MySQL 和 Redis
+make run    # 执行迁移，然后在一个进程里运行 API、worker 和 cron
+```
+
+API 在 `:8080`，管理端口（探针、指标、pprof）在 `:8081`。创建第一个用户，并在数据库里授予管理员角色：
+
+```sh
+printf 'a password' | go run ./cmd/app create-user -c configs/dev.yaml --name root   # 日志里的 id 就是登录用的 user_id
+docker compose exec mysql mysql -uroot -pdev app \
+  -e "INSERT INTO authz_rules (type, v0, v1) VALUES ('g', '1', 'admin')"             # 1 换成上面的 id
+curl -s localhost:8080/login -H 'Content-Type: application/json' -d '{"user_id":"1","password":"a password"}'
+```
+
+角色在一个 `authz.reload_interval`（默认 1 分钟）内生效。之后的授权都可以由这个管理员通过 `/authz/rules` 完成。
+
+## 子命令
+
+| 命令 | 作用 |
+|---|---|
+| `serve` | HTTP API；`--with_worker`、`--with_cron` 让它同时承担另外两个角色 |
+| `worker` | 消费异步任务（需要 `redis.addr`） |
+| `cron` | 运行定时任务（需要 `redis.addr`），多副本下每个触发时刻至多执行一次 |
+| `migrate` | 把数据库升级到最新版本 |
+| `create-user` | 创建用户；密码从 `APP_USER_PASSWORD` 或标准输入读取 |
+| `version`、`errcodes`、`config print` | 构建信息、错误码文档、脱敏后的生效配置 |
+
+配置的优先级是 命令行参数 > 环境变量 > 配置文件（`-c`）> 默认值，键 `db.dsn` 对应环境变量 `APP_DB_DSN`。`configs/` 下有各环境的样例；数据库 DSN、JWT 密钥、Redis 密码只放环境变量。
+
+## 目录
+
+| 目录 | 内容 |
+|---|---|
+| `cmd/app` | 入口，只调用 `bootstrap`；端到端测试也在这里 |
+| `internal/bootstrap` | 组装：选项、各子命令、依赖的构造与注入 |
+| `internal/handler` | HTTP 适配；`gin.Context` 到此为止 |
+| `internal/service` | 业务逻辑与事务边界；不认识 HTTP 和数据库 |
+| `internal/store` | 数据接口与数据库实现；`fake` 是内存实现，`mock` 由接口生成 |
+| `internal/model` | 各层之间传递的结构体 |
+| `internal/task`、`internal/job` | 异步任务、定时任务 |
+| `internal/errcode` | 业务错误码（`11xxxx` 起） |
+| `migrations` | 数据库迁移，MySQL 与 PostgreSQL 各一份，编译进二进制 |
+| `configs`、`docs` | 配置样例、文档 |
+
+handler → service → store 的方向由 `make lint` 检查。
+
+## 加一个功能
+
+1. `migrations/` 加迁移（两种数据库各一份；只用一种就删掉另一个目录）。
+2. `internal/model` 加结构体，`internal/store` 加接口与数据库实现，`internal/store/fake` 加内存实现。
+3. `internal/service` 写逻辑，用 fake 做单元测试；`internal/errcode` 加错误码后运行 `make gen`。
+4. `internal/handler` 加路由，在 `internal/bootstrap/serve.go` 里接上。
+5. 按角色鉴权按路径放行：`admin` 默认可访问全部路径，其它角色要加规则。
+
+异步任务：在 `internal/task` 加类型名和处理函数，在 `bootstrap/worker.go` 的 `newWorker` 里注册。定时任务：在 `internal/job` 加函数，在 `bootstrap/cron.go` 的 `registerJobs` 和 `newScheduler` 里注册。
+
+## 更多文档
+
+- [拆成多个二进制](docs/binaries.md)
+- [把一份数据扇出到多个下游](docs/fan-out.md)
+- [与 corekit 样例保持同步](docs/sync.md)（仅模板维护者）
+- [错误码](docs/errcodes.md)

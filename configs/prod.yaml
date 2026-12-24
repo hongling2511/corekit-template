@@ -1,0 +1,12 @@
+# Production. Secrets never go here; set them in the environment:
+#   APP_DB_DSN, APP_AUTH_JWT_KEY (at least 32 bytes), APP_REDIS_PASSWORD
+log:
+  level: info
+redis:
+  addr: redis:6379
+middleware:
+  enabled: [auth, authz, timeout]
+shutdown:
+  # /readyz fails first and the server goes on this long, so load balancers
+  # stop sending requests before it stops taking them.
+  drain_window: 5s

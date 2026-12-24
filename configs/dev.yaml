@@ -1,0 +1,16 @@
+# Local development, against `make up`: every role in one process.
+log:
+  level: debug
+  format: text
+db:
+  driver: mysql
+  dsn: root:dev@tcp(127.0.0.1:3306)/app?parseTime=true
+redis:
+  addr: 127.0.0.1:6379
+middleware:
+  enabled: [auth, authz]
+auth:
+  jwt:
+    key: for-local-development-only-0123456789 # not a secret; never use it elsewhere
+with_worker: true
+with_cron: true
