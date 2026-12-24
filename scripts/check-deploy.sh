@@ -30,7 +30,9 @@ finish() {
 }
 trap finish EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
-sql() { kubectl exec deploy/mysql -- mysql -uroot -pdev app -Nse "$1" 2>/dev/null; }
+# The password in the environment: with -p the client prints a warning, and
+# hiding that would hide errors too.
+sql() { kubectl exec deploy/mysql -- env MYSQL_PWD=dev mysql -uroot app -Nse "$1"; }
 post() { curl -sS -m 10 "$api$1" -H 'Content-Type: application/json' "${@:3}" -d "$2"; }
 
 kind create cluster --name "$name" --config "${KIND_CONFIG:-deploy/kind/cluster.yaml}" --wait 90s ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"}
@@ -52,7 +54,8 @@ release() {
     --set existingSecret=app-secrets,service.type=NodePort,service.nodePort=30080 "$@" >/dev/null
 }
 release
-[[ $(sql 'SELECT MAX(version_id) FROM goose_db_version') -ge 1 ]] || fail "the database is not migrated"
+version=$(sql 'SELECT MAX(version_id) FROM goose_db_version') || fail "cannot query the database"
+[[ $version -ge 1 ]] || fail "the database is not migrated: version '$version'"
 
 echo "== the management port is on no Service"
 kubectl get service -l app.kubernetes.io/instance=app -o jsonpath='{.items[*].spec.ports[*].targetPort}' | grep -qx http ||
