@@ -30,9 +30,10 @@ finish() {
 }
 trap finish EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
-# The password in the environment: with -p the client prints a warning, and
-# hiding that would hide errors too.
-sql() { kubectl exec deploy/mysql -- env MYSQL_PWD=dev mysql -uroot app -Nse "$1"; }
+# Over TCP, as the program and the readiness probe connect. The password is
+# in the environment: with -p the client prints a warning, and hiding that
+# would hide errors too.
+sql() { kubectl exec deploy/mysql -- env MYSQL_PWD=dev mysql -h127.0.0.1 -uroot app -Nse "$1"; }
 post() { curl -sS -m 10 "$api$1" -H 'Content-Type: application/json' "${@:3}" -d "$2"; }
 
 kind create cluster --name "$name" --config "${KIND_CONFIG:-deploy/kind/cluster.yaml}" --wait 90s ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"}
