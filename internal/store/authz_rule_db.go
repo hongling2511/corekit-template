@@ -35,7 +35,7 @@ type AuthzRuleDBStore struct {
 
 func NewAuthzRuleDBStore(tx *db.TxManager) *AuthzRuleDBStore { return &AuthzRuleDBStore{tx: tx} }
 
-func (s *AuthzRuleDBStore) List(ctx context.Context) ([]model.AuthzRule, error) {
+func (s *AuthzRuleDBStore) All(ctx context.Context) ([]model.AuthzRule, error) {
 	var rows []authzRuleRow
 	if err := s.tx.Conn(ctx).Order("id").Find(&rows).Error; err != nil {
 		return nil, dbError(ctx, err, "list authorization rules")
@@ -45,6 +45,18 @@ func (s *AuthzRuleDBStore) List(ctx context.Context) ([]model.AuthzRule, error) 
 		rules[i] = r.rule()
 	}
 	return rules, nil
+}
+
+func (s *AuthzRuleDBStore) List(ctx context.Context, limit, offset int) ([]model.AuthzRule, int, error) {
+	rows, total, err := listPage[authzRuleRow](s.tx.Conn(ctx), limit, offset)
+	if err != nil {
+		return nil, 0, dbError(ctx, err, "list authorization rules")
+	}
+	rules := make([]model.AuthzRule, len(rows))
+	for i, r := range rows {
+		rules[i] = r.rule()
+	}
+	return rules, total, nil
 }
 
 // Create stores r, whose values are at most three: the table has three columns for them.

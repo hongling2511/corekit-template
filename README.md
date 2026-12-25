@@ -79,7 +79,7 @@ handler → service → store 的方向由 `make lint` 检查。
 1. `migrations/` 加迁移（两种数据库各一份；只用一种就删掉另一个目录）。
 2. `internal/model` 加结构体，`internal/store` 加接口与数据库实现，`internal/store/fake` 加内存实现。
 3. `internal/service` 写逻辑，用 fake 做单元测试；`internal/errcode` 加错误码后运行 `make gen`。
-4. `internal/handler` 加路由，在 `internal/bootstrap/serve.go` 里接上。
+4. `internal/handler` 加路由，在 `internal/bootstrap/serve.go` 里接上。列表接口用 `httpx.BindPage` 读取 `page` 和 `page_size`（默认 20，最大 100），用 `httpx.List` 答当前页和总数。
 5. 按角色鉴权按路径放行：`admin` 默认可访问全部路径，其它角色要加规则。
 
 异步任务：在 `internal/task` 加类型名和处理函数，在 `bootstrap/worker.go` 的 `newWorker` 里注册。定时任务：在 `internal/job` 加函数，在 `bootstrap/cron.go` 的 `registerJobs` 和 `newScheduler` 里注册。
@@ -87,6 +87,7 @@ handler → service → store 的方向由 `make lint` 检查。
 ## 更多文档
 
 - [构建镜像、部署到 Kubernetes](docs/deploy.md)
+- [升级数据库前的检查](docs/upgrade.md)
 - [拆成多个二进制](docs/binaries.md)
 - [把一份数据扇出到多个下游](docs/fan-out.md)
 - [与 corekit 样例保持同步](docs/sync.md)（仅模板维护者）

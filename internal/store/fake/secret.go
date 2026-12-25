@@ -21,13 +21,13 @@ type SecretStore struct {
 
 func NewSecretStore() *SecretStore { return &SecretStore{nextID: 1} }
 
-func (s *SecretStore) List(ctx context.Context) ([]model.Secret, error) {
+func (s *SecretStore) List(ctx context.Context, limit, offset int) ([]model.Secret, int, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.secrets), nil
+	return page(s.secrets, limit, offset), len(s.secrets), nil
 }
 
 func (s *SecretStore) Get(ctx context.Context, id string) (model.Secret, error) {

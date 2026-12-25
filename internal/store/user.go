@@ -15,16 +15,17 @@ import (
 //
 //go:generate go tool mockgen -source=user.go -destination=mock/user.go -package=mock
 type UserStore interface {
-	// List returns every user in creation order.
-	List(ctx context.Context) ([]model.User, error)
+	// List returns up to limit users in creation order, after the first
+	// offset, and how many there are in all.
+	List(ctx context.Context, limit, offset int) (users []model.User, total int, err error)
 	// Get returns the user with id, or errcode.ErrUserNotFound.
 	Get(ctx context.Context, id string) (model.User, error)
-	// NameTaken reports whether a user is named name, as the database
-	// compares names: MySQL by default ignores case.
-	NameTaken(ctx context.Context, name string) (bool, error)
-	// Create adds a user named name and returns it with its new ID.
+	// Create adds a user named name and returns it with its new ID, or
+	// returns errcode.ErrUserNameTaken when another has that name, ignoring
+	// case.
 	Create(ctx context.Context, name string) (model.User, error)
-	// Update renames the user with u.ID, or returns errcode.ErrUserNotFound.
+	// Update renames the user with u.ID, or returns errcode.ErrUserNotFound,
+	// or errcode.ErrUserNameTaken as Create does.
 	Update(ctx context.Context, u model.User) error
 	// Delete removes the user with id, or returns errcode.ErrUserNotFound.
 	Delete(ctx context.Context, id string) error

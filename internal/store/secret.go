@@ -9,8 +9,9 @@ import (
 // SecretStore persists secrets. SecretDBStore implements it over the
 // database, fake.SecretStore in memory. A user's secrets go with the user.
 type SecretStore interface {
-	// List returns every secret in creation order.
-	List(ctx context.Context) ([]model.Secret, error)
+	// List returns up to limit secrets in creation order, after the first
+	// offset, and how many there are in all.
+	List(ctx context.Context, limit, offset int) (secrets []model.Secret, total int, err error)
 	// Get returns the secret with id, or errcode.ErrSecretNotFound.
 	Get(ctx context.Context, id string) (model.Secret, error)
 	// Create adds a secret named name to the user with userID and returns

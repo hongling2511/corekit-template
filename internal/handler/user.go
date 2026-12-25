@@ -31,12 +31,17 @@ func (h *UserHandler) Routes(r gin.IRouter) {
 }
 
 func (h *UserHandler) list(c *gin.Context) {
-	users, err := h.svc.List(c.Request.Context())
+	page, err := httpx.BindPage(c)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.List(c, users, len(users))
+	users, total, err := h.svc.List(c.Request.Context(), page.Limit(), page.Offset())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.List(c, users, total)
 }
 
 func (h *UserHandler) get(c *gin.Context) {

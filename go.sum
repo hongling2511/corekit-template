@@ -111,8 +111,8 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePC
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
 github.com/hibiken/asynq v0.26.0 h1:1Zxr92MlDnb1Zt/QR5g2vSCqUS03i95lUfqx5X7/wrw=
 github.com/hibiken/asynq v0.26.0/go.mod h1:Qk4e57bTnWDoyJ67VkchuV6VzSM9IQW2nPvAGuDyw58=
-github.com/hongling2511/corekit v0.1.0 h1:Sz4dICTXUL7p9TFfSpOxMpEm8pfcPTAYZ8nQ/lzgWCA=
-github.com/hongling2511/corekit v0.1.0/go.mod h1:i6WucDbkGKO0o6EE+3STYsWvTGFc3aPJp2588u2b5/I=
+github.com/hongling2511/corekit v0.1.1-0.20261225024450-da22bd4a4d27 h1:1MTkvOngf9d+QVF9f03Fx/iNaPwa+fdLTV8IhBoszYY=
+github.com/hongling2511/corekit v0.1.1-0.20261225024450-da22bd4a4d27/go.mod h1:i6WucDbkGKO0o6EE+3STYsWvTGFc3aPJp2588u2b5/I=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/jackc/pgpassfile v1.0.0 h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=

@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/hongling2511/corekit-template/internal/errcode"
@@ -14,7 +15,8 @@ import (
 
 // UserStore is the store.UserStore in memory, for the service's unit tests.
 // It behaves like store.UserDBStore: creation order, sequential IDs,
-// errcode.ErrUserNotFound for an ID it does not hold.
+// errcode.ErrUserNotFound for an ID it does not hold,
+// errcode.ErrUserNameTaken for a name it holds, ignoring case.
 type UserStore struct {
 	mu     sync.Mutex
 	users  []model.User
@@ -24,13 +26,13 @@ type UserStore struct {
 
 func NewUserStore() *UserStore { return &UserStore{nextID: 1, hashes: map[string]string{}} }
 
-func (s *UserStore) List(ctx context.Context) ([]model.User, error) {
+func (s *UserStore) List(ctx context.Context, limit, offset int) ([]model.User, int, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.users), nil
+	return page(s.users, limit, offset), len(s.users), nil
 }
 
 func (s *UserStore) Get(ctx context.Context, id string) (model.User, error) {
@@ -46,21 +48,15 @@ func (s *UserStore) Get(ctx context.Context, id string) (model.User, error) {
 	return s.users[i], nil
 }
 
-func (s *UserStore) NameTaken(ctx context.Context, name string) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.users, func(u model.User) bool { return u.Name == name }), nil
-}
-
 func (s *UserStore) Create(ctx context.Context, name string) (model.User, error) {
 	if err := ctx.Err(); err != nil {
 		return model.User{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.taken(name, "") {
+		return model.User{}, errcode.ErrUserNameTaken.Wrap(nil, "create user")
+	}
 	u := model.User{ID: strconv.Itoa(s.nextID), Name: name}
 	s.nextID++
 	s.users = append(s.users, u)
@@ -76,6 +72,9 @@ func (s *UserStore) Update(ctx context.Context, u model.User) error {
 	i := s.index(u.ID)
 	if i < 0 {
 		return errcode.ErrUserNotFound.Wrap(nil, "user "+u.ID)
+	}
+	if s.taken(u.Name, u.ID) {
+		return errcode.ErrUserNameTaken.Wrap(nil, "update user "+u.ID)
 	}
 	s.users[i] = u
 	return nil
@@ -93,6 +92,13 @@ func (s *UserStore) Delete(ctx context.Context, id string) error {
 	}
 	s.users = slices.Delete(s.users, i, i+1)
 	return nil
+}
+
+// taken reports whether a user other than the one with id has name, ignoring case.
+func (s *UserStore) taken(name, id string) bool {
+	return slices.ContainsFunc(s.users, func(u model.User) bool {
+		return u.ID != id && strings.EqualFold(u.Name, name)
+	})
 }
 
 func (s *UserStore) index(id string) int {
@@ -122,4 +128,10 @@ func (s *UserStore) PasswordHash(ctx context.Context, userID string) (string, er
 		return "", errcode.ErrUserNotFound.Wrap(nil, "user "+userID)
 	}
 	return s.hashes[userID], nil
+}
+
+// page returns a copy of up to limit items, after the first offset.
+func page[T any](items []T, limit, offset int) []T {
+	items = items[min(offset, len(items)):]
+	return slices.Clone(items[:min(limit, len(items))])
 }

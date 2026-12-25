@@ -19,9 +19,6 @@ type TaskHandler struct {
 	queue *worker.Client
 }
 
-// deadTasksLimit bounds the dead tasks GET /tasks/dead lists.
-const deadTasksLimit = 100
-
 // NewTaskHandler returns the handler over what it is given.
 func NewTaskHandler(users *service.UserService, queue *worker.Client) *TaskHandler {
 	return &TaskHandler{users: users, queue: queue}
@@ -68,9 +65,14 @@ type deadTask struct {
 	FailedAt time.Time `json:"failed_at"`
 }
 
-// dead lists the dead tasks, the most recent failure first.
+// dead lists a page of the dead tasks, the most recent failure first.
 func (h *TaskHandler) dead(c *gin.Context) {
-	tasks, err := h.queue.DeadTasks(c.Request.Context(), deadTasksLimit)
+	page, err := httpx.BindPage(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	tasks, total, err := h.queue.DeadTaskPage(c.Request.Context(), page.Number, page.Size)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -79,5 +81,5 @@ func (h *TaskHandler) dead(c *gin.Context) {
 	for _, t := range tasks {
 		items = append(items, deadTask{ID: t.ID, Type: t.Type, Retried: t.Retried, FailedAt: t.FailedAt})
 	}
-	httpx.List(c, items, len(items))
+	httpx.List(c, items, total)
 }

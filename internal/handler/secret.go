@@ -27,12 +27,17 @@ func (h *SecretHandler) Routes(r gin.IRouter) {
 }
 
 func (h *SecretHandler) list(c *gin.Context) {
-	secrets, err := h.svc.List(c.Request.Context())
+	page, err := httpx.BindPage(c)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.List(c, secrets, len(secrets))
+	secrets, total, err := h.svc.List(c.Request.Context(), page.Limit(), page.Offset())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.List(c, secrets, total)
 }
 
 func (h *SecretHandler) get(c *gin.Context) {

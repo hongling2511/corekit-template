@@ -41,7 +41,7 @@ func TestServiceCreatesListsAndGetsUsers(t *testing.T) {
 	got, err := svc.Get(ctx, ada.ID)
 	require.NoError(t, err)
 	assert.Equal(t, ada, got)
-	users, err := svc.List(ctx)
+	users, _, err := svc.List(ctx, 20, 0)
 	require.NoError(t, err)
 	assert.Equal(t, []model.User{ada, bob}, users, "creation order")
 }
@@ -71,7 +71,7 @@ func TestServiceDeletesAUser(t *testing.T) {
 
 	_, err = svc.Get(ctx, ada.ID)
 	assert.ErrorIs(t, err, errcode.ErrUserNotFound)
-	users, err := svc.List(ctx)
+	users, _, err := svc.List(ctx, 20, 0)
 	require.NoError(t, err)
 	assert.Empty(t, users)
 }
@@ -94,9 +94,9 @@ func TestServicePassesAStoreFailureOn(t *testing.T) {
 	// generated from store.UserStore (go generate) stands in.
 	users := mock.NewMockUserStore(gomock.NewController(t))
 	cause := errx.ErrDatabase.Wrap(errors.New("dial tcp 10.0.0.7:3306: connection refused"), "list users")
-	users.EXPECT().List(gomock.Any()).Return(nil, cause)
+	users.EXPECT().List(gomock.Any(), 20, 0).Return(nil, 0, cause)
 
-	_, err := NewUserService(noTx{}, users, nil, fake.NewSecretStore()).List(context.Background())
+	_, _, err := NewUserService(noTx{}, users, nil, fake.NewSecretStore()).List(context.Background(), 20, 0)
 
 	assert.Equal(t, errx.ErrDatabase, errx.Translate(err))
 }
@@ -108,7 +108,7 @@ func TestServiceCreatesAUserWithItsInitialSecret(t *testing.T) {
 	ada, err := newFakeUserService(secrets).Create(ctx, CreateUser{Name: "ada"})
 
 	require.NoError(t, err)
-	got, err := secrets.List(ctx)
+	got, _, err := secrets.List(ctx, 20, 0)
 	require.NoError(t, err)
 	assert.Equal(t, []model.Secret{{ID: "1", UserID: ada.ID, Name: "default"}}, got)
 }

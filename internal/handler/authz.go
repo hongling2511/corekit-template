@@ -71,12 +71,17 @@ func (h *AuthzHandler) requireManage(c *gin.Context) {
 }
 
 func (h *AuthzHandler) list(c *gin.Context) {
-	rules, err := h.svc.List(c.Request.Context())
+	page, err := httpx.BindPage(c)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.List(c, rules, len(rules))
+	rules, total, err := h.svc.List(c.Request.Context(), page.Limit(), page.Offset())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.List(c, rules, total)
 }
 
 type authzRuleRequest struct {

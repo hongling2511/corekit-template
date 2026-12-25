@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"math"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/hongling2511/corekit-template/internal/errcode"
 	"github.com/hongling2511/corekit-template/internal/model"
+	"github.com/hongling2511/corekit-template/internal/store/fake"
 	"github.com/hongling2511/corekit-template/migrations"
 	"github.com/hongling2511/corekit/db"
 	"github.com/hongling2511/corekit/errx"
@@ -60,15 +63,80 @@ func testUserDBStore(t *testing.T, driver string, srv dbServer) {
 		got, err := s.Get(ctx, ada.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.User{ID: ada.ID, Name: "ada"}, got)
-		users, err := s.List(ctx)
+		users, total, err := s.List(ctx, 20, 0)
 		require.NoError(t, err)
 		assert.Equal(t, []model.User{ada, bob}, users, "creation order")
+		assert.Equal(t, 2, total)
+	})
+	t.Run("lists a page as the fake does", func(t *testing.T) {
+		s, inMemory := newStore(t), fake.NewUserStore()
+		for _, name := range []string{"ada", "bob", "cyd", "dee", "eve"} {
+			for _, store := range []UserStore{s, inMemory} {
+				_, err := store.Create(ctx, name)
+				require.NoError(t, err)
+			}
+		}
+		for _, p := range []struct {
+			limit, offset int
+			want          []string
+		}{
+			{2, 0, []string{"ada", "bob"}},
+			{2, 2, []string{"cyd", "dee"}},
+			{2, 4, []string{"eve"}},
+			{2, 6, nil},
+			{100, math.MaxInt, nil},
+		} {
+			for _, store := range []UserStore{s, inMemory} {
+				users, total, err := store.List(ctx, p.limit, p.offset)
+				require.NoError(t, err)
+				var names []string
+				for _, u := range users {
+					names = append(names, u.Name)
+				}
+				assert.Equal(t, p.want, names, "%T: limit %d, offset %d", store, p.limit, p.offset)
+				assert.Equal(t, 5, total)
+			}
+		}
+	})
+	t.Run("refuses a name another user has as the fake does", func(t *testing.T) {
+		for _, s := range []UserStore{newStore(t), fake.NewUserStore()} {
+			long := strings.Repeat("é", 255)
+			for _, name := range []string{"José", "Jose", long} { // an accent makes another name
+				_, err := s.Create(ctx, name)
+				require.NoError(t, err, "%T: %s", s, name)
+			}
+			bob, err := s.Create(ctx, "bob")
+			require.NoError(t, err)
+
+			for _, name := range []string{"José", "jOSÉ", "BOB", strings.ToUpper(long)} {
+				_, err := s.Create(ctx, name)
+				assert.Equal(t, errcode.ErrUserNameTaken, errx.Translate(err), "%T: %s", s, name)
+			}
+			assert.Equal(t, errcode.ErrUserNameTaken, errx.Translate(s.Update(ctx, model.User{ID: bob.ID, Name: "JOSE"})), "%T", s)
+			assert.Equal(t, errcode.ErrUserNotFound, errx.Translate(s.Update(ctx, model.User{ID: "42", Name: "nobody"})), "%T", s)
+			require.NoError(t, s.Update(ctx, model.User{ID: bob.ID, Name: "bob"}), "%T: their own name", s)
+			require.NoError(t, s.Update(ctx, model.User{ID: bob.ID, Name: "Bob"}), "%T: their own name in another case", s)
+			_, total, err := s.List(ctx, 20, 0)
+			require.NoError(t, err)
+			assert.Equal(t, 4, total)
+		}
+	})
+	t.Run("reports another unique index's refusal as the database error code", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, s.tx.Conn(ctx).Exec("CREATE UNIQUE INDEX uq_other ON users (password_hash)").Error)
+		_, err := s.Create(ctx, "ada")
+		require.NoError(t, err)
+
+		_, err = s.Create(ctx, "bob") // both without a password
+
+		assert.Equal(t, errx.ErrDatabase, errx.Translate(err))
 	})
 	t.Run("lists none as empty", func(t *testing.T) {
-		users, err := newStore(t).List(ctx)
+		users, total, err := newStore(t).List(ctx, 20, 0)
 
 		require.NoError(t, err)
 		assert.Empty(t, users)
+		assert.Zero(t, total)
 	})
 	t.Run("updates a user, unchanged or not", func(t *testing.T) {
 		s := newStore(t)
@@ -99,9 +167,10 @@ func testUserDBStore(t *testing.T, driver string, srv dbServer) {
 		key, _ := strconv.ParseUint(big, 10, 64)
 		require.NoError(t, s.tx.Conn(ctx).Exec("INSERT INTO users (id, name) VALUES (?, ?)", key, "existing").Error)
 
-		users, err := s.List(ctx)
+		users, total, err := s.List(ctx, 20, 0)
 		require.NoError(t, err)
 		assert.Equal(t, []model.User{{ID: big, Name: "existing"}}, users)
+		assert.Equal(t, 1, total)
 		got, err := s.Get(ctx, big)
 		require.NoError(t, err)
 		assert.Equal(t, model.User{ID: big, Name: "existing"}, got)
@@ -128,7 +197,7 @@ func testUserDBStore(t *testing.T, driver string, srv dbServer) {
 	t.Run("reports a database failure as the database error code", func(t *testing.T) {
 		s := NewUserDBStore(db.NewTxManager(open(t))) // never migrated: there is no users table
 
-		_, listErr := s.List(ctx)
+		_, _, listErr := s.List(ctx, 20, 0)
 		_, getErr := s.Get(ctx, "1")
 		_, createErr := s.Create(ctx, "ada")
 		updateErr := s.Update(ctx, model.User{ID: "1", Name: "x"})

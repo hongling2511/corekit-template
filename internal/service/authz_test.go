@@ -21,8 +21,13 @@ type fakeAuthzRuleStore struct {
 	nextID int
 }
 
-func (s *fakeAuthzRuleStore) List(context.Context) ([]model.AuthzRule, error) {
+func (s *fakeAuthzRuleStore) All(context.Context) ([]model.AuthzRule, error) {
 	return slices.Clone(s.rules), nil
+}
+
+// List is not what the rules in force come from: it holds none back to page.
+func (s *fakeAuthzRuleStore) List(context.Context, int, int) ([]model.AuthzRule, int, error) {
+	return nil, 0, errors.New("not used by these tests")
 }
 
 func (s *fakeAuthzRuleStore) Create(_ context.Context, r model.AuthzRule) (model.AuthzRule, error) {
