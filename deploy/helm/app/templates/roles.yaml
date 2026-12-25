@@ -1,0 +1,9 @@
+{{ include "app.deployment" (list . "serve" .Values.serve) }}
+{{- if .Values.worker.enabled }}
+---
+{{ include "app.deployment" (list . "worker" .Values.worker) }}
+{{- end }}
+{{- if .Values.cron.enabled }}
+---
+{{ include "app.deployment" (list . "cron" .Values.cron) }}
+{{- end }}

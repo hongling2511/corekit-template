@@ -1,0 +1,10 @@
+# The test environment: as production, with debug logs. The secrets come from
+# the environment, as there.
+log:
+  level: debug
+redis:
+  addr: redis:6379
+middleware:
+  enabled: [auth, authz, timeout]
+shutdown:
+  drain_window: 5s

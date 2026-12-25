@@ -1,0 +1,51 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+  settings:
+    depguard:
+      # The layers: handler -> service -> store. The rules name only third
+      # party and corekit packages, so they hold whatever this module's path.
+      rules:
+        service:
+          list-mode: lax
+          files:
+            - "**/internal/service/*.go"
+            - "**/internal/model/*.go"
+          deny:
+            - pkg: github.com/gin-gonic/
+              desc: services take context.Context and plain structs
+            - pkg: net/http
+              desc: services take context.Context and plain structs
+            - pkg: github.com/hongling2511/corekit/httpx
+              desc: services take context.Context and plain structs
+            - pkg: gorm.io/
+              desc: services reach the data through the store interfaces
+            - pkg: github.com/hongling2511/corekit/db
+              desc: services reach the data through the store interfaces
+            - pkg: github.com/redis/
+              desc: services reach the data through the store interfaces
+        handler:
+          list-mode: lax
+          files:
+            - "**/internal/handler/*.go"
+          deny:
+            - pkg: gorm.io/
+              desc: handlers call services
+            - pkg: github.com/hongling2511/corekit/db
+              desc: handlers call services
+            - pkg: github.com/redis/
+              desc: handlers call services
+        testkit-only-in-tests:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+          deny:
+            - pkg: github.com/hongling2511/corekit/testkit
+              desc: testkit is imported only by tests
+
+formatters:
+  enable:
+    - gofumpt

@@ -1,0 +1,20 @@
+# MySQL and Redis for local development (make up); configs/dev.yaml names them.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: dev
+      MYSQL_DATABASE: app
+    ports: ["127.0.0.1:3306:3306"]
+    healthcheck:
+      # Over TCP: the server MySQL runs while it initializes has only a socket.
+      test: ["CMD", "mysqladmin", "ping", "-h127.0.0.1", "-uroot", "-pdev", "--silent"]
+      interval: 2s
+      retries: 60
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
