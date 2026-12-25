@@ -11,8 +11,10 @@
    go get github.com/hongling2511/corekit@$new && go mod tidy
    ```
 
+   `tools/openapi3` 有改动时，把 `Makefile` 的 `OPENAPI3_VERSION` 一并换成 `go list -m github.com/hongling2511/corekit/tools/openapi3@$new` 给出的版本。
+
    按下表移植，再运行 `make gen lint test`。
-3. **CI 兜底。** `instantiate` 任务用模板生成一个新项目，并在其中运行 lint、test、build。
+3. **CI 兜底。** `instantiate` 任务用模板生成一个新项目，确认 `make gen` 没有差异，并在其中运行 lint、test、build。
 
 | 样例（`cmd/sample`） | 模板 |
 |---|---|
@@ -23,5 +25,7 @@
 | `*_store.go`、`*_store_db.go`、`user_store_cache.go` | `internal/store` |
 | `*_store_fake_test.go`、`user_store_mock_test.go` | `internal/store/fake`、`internal/store/mock` |
 | `tasks.go`（任务）、`cleanup_job.go` | `internal/task`、`internal/job` |
+| `openapi.go`、`openapi_test.go`、`openapi.json` | `internal/handler/{openapi,openapi_test}.go`、`api/openapi.json`；注释里的 `User` 等写作 `model.User` |
+| `sdk/`、`gen-openapi.sh` | `sdk/`、`scripts/gen-openapi.sh` |
 | `migrations/` | `migrations/`，SQL 相同，只有注释不同 |
-| `demo_*.go`、`user_grpc.go`、`proto/`、`gen/`，以及 `token`、`labels`、`served_by` | 不带入模板 |
+| `demo_*.go`、`user_grpc.go`、`proto/`、`gen/`、客户端命令行 `cmd/samplectl`，以及 `token`、`labels`、`served_by` | 不带入模板 |
