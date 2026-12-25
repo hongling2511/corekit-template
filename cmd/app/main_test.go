@@ -117,6 +117,9 @@ func TestTheAPIAndTheWorker(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	root, ada := e.createUser(t, "root", "root password"), e.createUser(t, "ada", "ada password")
+	for i := range 30 { // the grants below are past the first page of rules
+		e.exec(t, "INSERT INTO authz_rules (type, v0, v1) VALUES ('g', ?, 'member')", fmt.Sprintf("nobody %d", i))
+	}
 	e.exec(t, "INSERT INTO authz_rules (type, v0, v1) VALUES ('g', ?, 'admin'), ('g', ?, 'member')", root, ada)
 	worker := e.start(t, "worker")
 	api := e.start(t, "serve", "--middleware.enabled=auth,authz")
@@ -144,6 +147,25 @@ func TestTheAPIAndTheWorker(t *testing.T) {
 	assert.Equal(t, "robert", do(admin, http.MethodPut, "/users/"+bob.ID, `{"name": "robert"}`).Name)
 	assert.Equal(t, "robert", do(member, http.MethodGet, "/users/"+bob.ID, "").Name)
 	assert.Equal(t, "ada", do(member, http.MethodGet, "/me", "").Name)
+
+	send := func(method, path, body string) testkit.Response {
+		t.Helper()
+		return testkit.Do(t.Context(), t, method, base+path, body, "Authorization", "Bearer "+admin)
+	}
+	testkit.AssertFail(t, send(http.MethodPost, "/users", `{"name": "Robert"}`), http.StatusConflict, 110004, "user name already exists")
+	testkit.AssertFail(t, send(http.MethodPut, "/users/"+bob.ID, `{"name": "ADA"}`), http.StatusConflict, 110004, "user name already exists")
+
+	// Lists answer a page and the total.
+	for path, total := range map[string]int{"/users": 3, "/secrets": 3, "/authz/rules": 37, "/tasks/dead": 0} {
+		var page struct {
+			Items []item
+			Total int
+		}
+		require.True(t, testkit.AssertOK(t, send(http.MethodGet, path+"?page=2&page_size=2", ""), &page), path)
+		assert.Len(t, page.Items, min(max(total-2, 0), 2), path)
+		assert.Equal(t, total, page.Total, path)
+		testkit.AssertFail(t, send(http.MethodGet, path+"?page_size=101", ""), http.StatusBadRequest, 100002, "invalid request parameters")
+	}
 
 	// Roles: a member may not delete; nobody may without logging in.
 	del := testkit.Do(t.Context(), t, http.MethodDelete, base+"/users/"+bob.ID, "", "Authorization", "Bearer "+member)

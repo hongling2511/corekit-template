@@ -18,4 +18,6 @@ var (
 	ErrSecretNotFound = errx.Register(110002, http.StatusNotFound, "secret not found")
 	// ErrAuthzRuleNotFound is the error of a rule ID that names no authorization rule.
 	ErrAuthzRuleNotFound = errx.Register(110003, http.StatusNotFound, "authorization rule not found")
+	// ErrUserNameTaken is the error of a user name another user has, ignoring case.
+	ErrUserNameTaken = errx.Register(110004, http.StatusConflict, "user name already exists")
 )

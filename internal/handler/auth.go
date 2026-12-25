@@ -31,14 +31,27 @@ func (h *AuthHandler) Routes(r gin.IRouter) {
 // tokenResponse is the data of a login or refresh.
 type tokenResponse struct {
 	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
+	ExpiresAt time.Time `json:"expires_at" format:"date-time"`
+} //	@name	Token
 
 type loginRequest struct {
 	UserID   string `json:"user_id" binding:"required"`
 	Password string `json:"password" binding:"required"`
-}
+} //	@name	LoginRequest
 
+// login exchanges a user ID and password for a token.
+//
+//	@Summary	Log in
+//	@ID			login
+//	@Tags		tokens
+//	@Accept		json
+//	@Produce	json
+//	@Param		body	body		loginRequest	true	"Log in"
+//	@Success	200		{object}	Envelope{data=tokenResponse}
+//	@Failure	400		{object}	Failure	"100002 invalid request parameters"
+//	@Failure	401		{object}	Failure	"100003 unauthenticated"
+//	@Failure	default	{object}	Failure	"any other failure"
+//	@Router		/login [post]
 func (h *AuthHandler) login(c *gin.Context) {
 	var req loginRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -61,8 +74,22 @@ func (h *AuthHandler) login(c *gin.Context) {
 
 type refreshRequest struct {
 	Token string `json:"token" binding:"required"`
-}
+} //	@name	RefreshRequest
 
+// refresh exchanges a token for a fresh one.
+//
+//	@Summary		Exchange a token for a fresh one
+//	@Description	Also within the refresh window after the token expired; not once the user is deleted or their password changed.
+//	@ID				refresh
+//	@Tags			tokens
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		refreshRequest	true	"Exchange a token for a fresh one"
+//	@Success		200		{object}	Envelope{data=tokenResponse}
+//	@Failure		400		{object}	Failure	"100002 invalid request parameters"
+//	@Failure		401		{object}	Failure	"100003 unauthenticated"
+//	@Failure		default	{object}	Failure	"any other failure"
+//	@Router			/refresh [post]
 func (h *AuthHandler) refresh(c *gin.Context) {
 	var req refreshRequest
 	if err := httpx.BindJSON(c, &req); err != nil {

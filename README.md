@@ -70,6 +70,8 @@ curl -s localhost:8080/login -H 'Content-Type: application/json' -d '{"user_id":
 | `internal/errcode` | 业务错误码（`11xxxx` 起） |
 | `migrations` | 数据库迁移，MySQL 与 PostgreSQL 各一份，编译进二进制 |
 | `deploy` | Helm Chart、由它生成的 K8s 清单、本地集群配置 |
+| `api` | OpenAPI 3 文档，由 `internal/handler` 的注释生成 |
+| `sdk` | Go 客户端，由该文档生成（只有 `sdk.go` 及其测试是手写的），供其他服务引用 |
 | `configs`、`docs` | 配置样例、文档 |
 
 handler → service → store 的方向由 `make lint` 检查。
@@ -79,14 +81,30 @@ handler → service → store 的方向由 `make lint` 检查。
 1. `migrations/` 加迁移（两种数据库各一份；只用一种就删掉另一个目录）。
 2. `internal/model` 加结构体，`internal/store` 加接口与数据库实现，`internal/store/fake` 加内存实现。
 3. `internal/service` 写逻辑，用 fake 做单元测试；`internal/errcode` 加错误码后运行 `make gen`。
-4. `internal/handler` 加路由，在 `internal/bootstrap/serve.go` 里接上。
-5. 按角色鉴权按路径放行：`admin` 默认可访问全部路径，其它角色要加规则。
+4. `internal/handler` 加路由，在 `internal/bootstrap/serve.go` 里接上。列表接口用 `httpx.BindPage` 读取 `page` 和 `page_size`（默认 20，最大 100），用 `httpx.List` 答当前页和总数。
+5. 给处理函数写接口注释，写法照 `internal/handler/user.go`：`@ID` 是 SDK 的方法名；`@Failure` 写状态码与“错误码 说明”；请求和响应结构体用 `// @name` 命名。运行 `make gen`，更新 `api/openapi.json` 和 `sdk/`，一并提交。漏写或写错路径、错误码时测试会失败；新的 handler 类型要加进 `internal/handler/openapi_test.go` 的列表。
+6. 按角色鉴权按路径放行：`admin` 默认可访问全部路径，其它角色要加规则。
 
 异步任务：在 `internal/task` 加类型名和处理函数，在 `bootstrap/worker.go` 的 `newWorker` 里注册。定时任务：在 `internal/job` 加函数，在 `bootstrap/cron.go` 的 `registerJobs` 和 `newScheduler` 里注册。
+
+## 给其他服务调用
+
+`sdk` 不在 `internal/` 下，别的 Go 程序可以直接引用；其他语言用 `api/openapi.json` 生成。接口的标题和说明在 `internal/handler/openapi.go`。
+
+```go
+c, err := sdk.New("https://api.example.com", sdk.WithToken(token)) // token 来自 LoginWithResponse
+r, err := c.GetUserWithResponse(ctx, "42")
+var e *sdk.Error
+if errors.As(err, &e) && e.Code == 110001 { /* 没有这个用户 */ }
+fmt.Println(r.JSON200.Data.Name)
+```
+
+SDK 与服务在同一个模块，引用它会把服务的依赖写进对方的 `go.sum`，但只编译用到的包。
 
 ## 更多文档
 
 - [构建镜像、部署到 Kubernetes](docs/deploy.md)
+- [升级数据库前的检查](docs/upgrade.md)
 - [拆成多个二进制](docs/binaries.md)
 - [把一份数据扇出到多个下游](docs/fan-out.md)
 - [与 corekit 样例保持同步](docs/sync.md)（仅模板维护者）

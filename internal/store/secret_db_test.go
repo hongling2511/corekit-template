@@ -61,7 +61,7 @@ func TestSecretDBStore(t *testing.T) {
 				_, err = secrets.Create(ctx, ada.ID, "ci")
 
 				assert.Equal(t, errcode.ErrUserNotFound, errx.Translate(err))
-				all, err := secrets.List(ctx)
+				all, _, err := secrets.List(ctx, 20, 0)
 				require.NoError(t, err)
 				assert.Empty(t, all)
 			})

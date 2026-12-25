@@ -3,12 +3,20 @@
 # Pinned tool versions, installed into ./bin.
 GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION   := v1.10.0
+SWAG_VERSION          := v1.16.6
+OAPI_CODEGEN_VERSION  := v2.9.0
+# corekit's converter from Swagger 2.0, which swag writes, to OpenAPI 3: a
+# module of its own, so its version is not that of corekit in go.mod.
+OPENAPI3_VERSION      := v0.0.0-20261225020200-df6c8c0f1aa2
 
 IMAGE ?= app:latest
 
 BIN           := $(CURDIR)/bin
 GOLANGCI_LINT := $(BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
 GOVULNCHECK   := $(BIN)/govulncheck-$(GOVULNCHECK_VERSION)/govulncheck
+SWAG          := $(BIN)/swag-$(SWAG_VERSION)/swag
+OAPI_CODEGEN  := $(BIN)/oapi-codegen-$(OAPI_CODEGEN_VERSION)/oapi-codegen
+OPENAPI3      := $(BIN)/openapi3-$(OPENAPI3_VERSION)/openapi3
 
 .PHONY: build test lint gen run docker manifests up down
 
@@ -24,8 +32,10 @@ lint: $(GOLANGCI_LINT) $(GOVULNCHECK)
 	$(GOLANGCI_LINT) run ./...
 	$(GOVULNCHECK) ./...
 
-# The store mock and docs/errcodes.md.
-gen:
+# The OpenAPI document (api/) and the Go SDK (sdk/) from the annotations on
+# the handlers, then the store mock and docs/errcodes.md.
+gen: $(SWAG) $(OPENAPI3) $(OAPI_CODEGEN)
+	SWAG=$(SWAG) OPENAPI3=$(OPENAPI3) OAPI_CODEGEN=$(OAPI_CODEGEN) sh scripts/gen-openapi.sh
 	go generate ./...
 
 # MySQL and Redis for `make run`, on local ports.
@@ -55,3 +65,12 @@ $(GOLANGCI_LINT):
 
 $(GOVULNCHECK):
 	GOBIN=$(dir $@) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+
+$(SWAG):
+	GOBIN=$(dir $@) go install github.com/swaggo/swag/cmd/swag@$(SWAG_VERSION)
+
+$(OAPI_CODEGEN):
+	GOBIN=$(dir $@) go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION)
+
+$(OPENAPI3):
+	GOBIN=$(dir $@) go install github.com/hongling2511/corekit/tools/openapi3@$(OPENAPI3_VERSION)

@@ -54,9 +54,9 @@ func (s *AuthzService) Load(ctx context.Context) error {
 	return nil
 }
 
-// stored returns the rules the store holds.
+// stored returns every rule the store holds.
 func (s *AuthzService) stored(ctx context.Context) ([]auth.Rule, error) {
-	rules, err := s.store.List(ctx)
+	rules, err := s.store.All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +67,10 @@ func (s *AuthzService) stored(ctx context.Context) ([]auth.Rule, error) {
 	return out, nil
 }
 
-func (s *AuthzService) List(ctx context.Context) ([]model.AuthzRule, error) {
-	return s.store.List(ctx)
+// List returns up to limit rules in creation order, after the first offset,
+// and how many there are in all.
+func (s *AuthzService) List(ctx context.Context, limit, offset int) ([]model.AuthzRule, int, error) {
+	return s.store.List(ctx, limit, offset)
 }
 
 // Add stores r and loads it; a rule the model does not take is
