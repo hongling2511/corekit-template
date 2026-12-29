@@ -1,0 +1,45 @@
+# 手动把一个已发布的版本部署到 ACK，见 docs/deploy-ack.md。
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 要部署的版本，例如 1.2.3
+        required: true
+
+permissions:
+  contents: read
+
+# 同一时间只部署一次；不取消正在进行的，免得留下半途的发布
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.DEPLOY_RUNNER != '' && github.event.repository.private
+    runs-on: ${{ vars.DEPLOY_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/v${{ inputs.version }} # Chart 与镜像同一版本
+      # 运行器就在集群里，helm 直接用 Pod 的 ServiceAccount，没有 kubeconfig
+      - name: Deploy
+        run: |
+          # 缺了变量就停下：空的域名会让 Ingress 接管所有域名
+          : "${NAMESPACE:?}" "${HOST:?}" "${TLS_SECRET:?}" "${ACR_REGISTRY:?}" "${ACR_REPOSITORY:?}"
+          helm upgrade --install app deploy/helm/app --namespace "$NAMESPACE" \
+            --values deploy/ack/values.yaml \
+            --set-string image.repository="$ACR_REGISTRY/$ACR_REPOSITORY" --set-string image.tag="$VERSION" \
+            --set-string ingress.host="$HOST" --set-string ingress.tlsSecret="$TLS_SECRET" \
+            --wait=watcher --timeout 10m --rollback-on-failure --history-max 10
+          helm history app --namespace "$NAMESPACE" --max 3
+        env:
+          VERSION: ${{ inputs.version }}
+          NAMESPACE: ${{ vars.ACK_NAMESPACE }}
+          ACR_REGISTRY: ${{ vars.ACR_REGISTRY }}
+          ACR_REPOSITORY: ${{ vars.ACR_REPOSITORY }}
+          HOST: ${{ vars.INGRESS_HOST }}
+          TLS_SECRET: ${{ vars.INGRESS_TLS_SECRET }}

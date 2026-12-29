@@ -1,0 +1,91 @@
+# 打 v1.2.3 这样的标签时发布：先跑完整的 CI，再把镜像推到 GHCR。
+# 设了 DEPLOY_RUNNER 的私有仓库还会复制到 ACR，见 docs/deploy-ack.md。
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  # 在 GitHub 的机器上构建，推到本仓库的 GHCR。不需要任何配置
+  image:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      name: ${{ steps.meta.outputs.tags }}
+      version: ${{ steps.meta.outputs.version }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: type=semver,pattern={{version}}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          provenance: false # 只推一个清单，复制到 ACR 时最简单
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  # 在 VPC 里的运行器上，把同一个镜像复制到 ACR 的内网地址
+  acr:
+    needs: image
+    if: vars.DEPLOY_RUNNER != '' && github.event.repository.private
+    runs-on: ${{ vars.DEPLOY_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      packages: read
+      id-token: write # 换取阿里云临时凭证
+    steps:
+      - id: aliyun
+        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
+        with:
+          role-to-assume: ${{ vars.ALIYUN_PUSH_ROLE_ARN }}
+          oidc-provider-arn: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
+          role-session-name: github-${{ github.run_id }}
+      - uses: aliyun/acr-login@1840dbaffb41a83ec8ce19d5c1088e8776eb9bc3 # v2.0.3
+        with:
+          region-id: ${{ vars.ALIYUN_REGION }}
+          instance-id: ${{ vars.ACR_INSTANCE_ID }}
+          login-server: https://${{ vars.ACR_REGISTRY }}
+          access-key-id: ${{ steps.aliyun.outputs.aliyun-access-key-id }}
+          access-key-secret: ${{ steps.aliyun.outputs.aliyun-access-key-secret }}
+          security-token: ${{ steps.aliyun.outputs.aliyun-security-token }}
+      - name: Copy the image to ACR
+        shell: bash
+        run: |
+          echo "$TOKEN" | crane auth login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for attempt in 1 2 3 4 5; do
+            # 已经复制过就不再推，重跑不会撞上“版本不可变”
+            if [ "$(crane digest "$TARGET" 2>/dev/null)" = "$DIGEST" ]; then
+              echo "$TARGET is $DIGEST"
+              exit 0
+            fi
+            timeout 180 crane copy "${SOURCE%:*}@$DIGEST" "$TARGET" || sleep $((attempt * 10))
+          done
+          [ "$(crane digest "$TARGET")" = "$DIGEST" ]
+        env:
+          TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.image.outputs.name }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          TARGET: ${{ vars.ACR_REGISTRY }}/${{ vars.ACR_REPOSITORY }}:${{ needs.image.outputs.version }}

@@ -89,5 +89,6 @@ handler → service → store 的方向由 `make lint` 检查。
 - [构建镜像、部署到 Kubernetes](docs/deploy.md)
 - [拆成多个二进制](docs/binaries.md)
 - [把一份数据扇出到多个下游](docs/fan-out.md)
+- [发布镜像，部署到阿里云 ACK](docs/deploy-ack.md)
 - [与 corekit 样例保持同步](docs/sync.md)（仅模板维护者）
 - [错误码](docs/errcodes.md)

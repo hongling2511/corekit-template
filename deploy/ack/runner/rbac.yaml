@@ -1,0 +1,35 @@
+# 部署身份：运行器 Pod 的 ServiceAccount，只有服务自己命名空间里的权限。
+# 能读写该命名空间的 Secret（Helm 的发布记录存在里面），也就能读到应用密钥。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: app-deployer, namespace: <命名空间>}
+rules:
+  - apiGroups: [""]
+    resources: [secrets, configmaps, services]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods, pods/log, events]
+    verbs: [get, list, watch]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: <服务名>-deployer, namespace: arc-runners}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: app-deployer, namespace: <命名空间>}
+subjects:
+  - {kind: ServiceAccount, name: <服务名>-deployer, namespace: arc-runners}
+roleRef: {kind: Role, apiGroup: rbac.authorization.k8s.io, name: app-deployer}

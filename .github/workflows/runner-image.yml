@@ -1,0 +1,16 @@
+# 运行器镜像的检查，只在它有改动时运行。镜像不在这里发布：由管理员推到 ACR。
+name: Runner image
+
+on:
+  pull_request:
+    paths: ["deploy/ack/runner/**", "scripts/check-runner.sh", ".github/workflows/runner-image.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/check-runner.sh
