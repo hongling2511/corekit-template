@@ -27,6 +27,8 @@ helm upgrade --install app deploy/helm/app --wait \
 - **探针**：存活探针是 `/livez`，就绪探针是 `/readyz`，都走管理端口。管理端口不在任何 Service 上。
 - **滚动发布**：新 Pod 就绪后才停旧 Pod；旧 Pod 先等流量摘除，再处理完在途请求后退出。
 
+部署到阿里云 ACK 的完整流程（推标签发布镜像，手动部署）见 [deploy-ack.md](deploy-ack.md)。
+
 ## 不用 Helm
 
 `deploy/k8s` 是由 Chart 生成的清单，改 Chart 后运行 `make manifests` 重新生成，不要手改。没有 Helm 就没有发布钩子，迁移要自己先执行：

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml runs all of this first
 
 permissions:
   contents: read
@@ -36,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: helm lint deploy/helm/app --set existingSecret=app-secrets
+      - run: helm lint deploy/helm/app --values deploy/ack/values.yaml
       - name: Check the plain manifests are up to date
         run: |
           make manifests

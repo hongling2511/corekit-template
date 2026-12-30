@@ -36,6 +36,8 @@ secrets:
 
 serve:
   replicas: 2
+  # Conditions a pod also needs to be ready, which a load balancer sets.
+  readinessGates: []
   resources:
     requests: {cpu: 100m, memory: 64Mi}
     limits: {memory: 256Mi}

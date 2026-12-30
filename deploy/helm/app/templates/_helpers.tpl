@@ -91,6 +91,9 @@ spec:
     spec:
       {{- include "app.podSecurity" $ | nindent 6 }}
       terminationGracePeriodSeconds: {{ $.Values.terminationGracePeriodSeconds }}
+      {{- with $v.readinessGates }}
+      readinessGates: {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ $role }}
           image: {{ include "app.image" $ }}

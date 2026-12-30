@@ -1,0 +1,26 @@
+# gha-runner-scale-set 0.15.1 的值，每个服务仓库装一份
+githubConfigUrl: https://github.com/<账号>/<私有仓库>
+githubConfigSecret: github-runner # 提前建好的 Secret
+runnerScaleSetName: ack-<服务名> # 就是仓库变量 DEPLOY_RUNNER 的值
+minRunners: 0 # 没有任务时不占资源
+maxRunners: 2
+controllerServiceAccount:
+  namespace: arc-systems
+  name: arc-gha-rs-controller
+
+template:
+  spec:
+    serviceAccountName: <服务名>-deployer
+    containers:
+      - name: runner
+        image: <实例名>-registry-vpc.<地域>.cr.aliyuncs.com/ops/actions-runner:2.339.1
+        command: ["/home/runner/run.sh"]
+        env:
+          - {name: ACTIONS_RUNNER_HOOK_JOB_STARTED, value: /opt/runner/check-job.sh}
+          - {name: ALLOWED_REPOSITORY, value: <账号>/<私有仓库>}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 1Gi}

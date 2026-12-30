@@ -1,0 +1,25 @@
+# 在 ACK 上部署时叠加的值。镜像、域名和证书由部署流程从仓库变量传入
+existingSecret: app-secrets
+
+config:
+  shutdown:
+    # 收到停止信号后继续服务 15 秒，等 ALB 摘除后端；镜像里没有 sleep，不用 preStop
+    drain_window: 15s
+    timeout: 40s
+terminationGracePeriodSeconds: 50
+
+serve:
+  replicas: 2
+  # Pod 加入 ALB 后端后才算就绪，旧 Pod 才会停止
+  readinessGates:
+    - conditionType: target-health.alb.k8s.alibabacloud
+
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/healthcheck-enabled: "true"
+    alb.ingress.kubernetes.io/healthcheck-protocol: "TCP"
+    # 需要 AlbConfig 里已有 80 和 443 监听
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80},{"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "true"
