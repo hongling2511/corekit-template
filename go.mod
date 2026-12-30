@@ -9,7 +9,7 @@ tool go.uber.org/mock/mockgen
 require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/hongling2511/corekit v0.1.1-0.20261225024450-da22bd4a4d27
+	github.com/hongling2511/corekit v0.1.1-0.20261230033836-5c4ddc59b958
 	github.com/jackc/pgx/v5 v5.12.0
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/redis/go-redis/v9 v9.24.1
