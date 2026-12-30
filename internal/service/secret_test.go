@@ -28,9 +28,10 @@ func TestSecretServiceManagesAUsersSecrets(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, model.Secret{ID: ci.ID, UserID: ada.ID, Name: "ci deploy"}, renamed)
-	listed, err := svc.List(ctx)
+	listed, total, err := svc.List(ctx, 20, 0)
 	require.NoError(t, err)
 	assert.Equal(t, []model.Secret{renamed}, listed)
+	assert.Equal(t, 1, total)
 	require.NoError(t, svc.Delete(ctx, ci.ID))
 	_, err = svc.Get(ctx, ci.ID)
 	assert.ErrorIs(t, err, errcode.ErrSecretNotFound)
@@ -43,7 +44,7 @@ func TestSecretServiceRefusesASecretForAMissingUser(t *testing.T) {
 	_, err := NewSecretService(noTx{}, fake.NewUserStore(), secrets).Create(ctx, CreateSecret{UserID: "42", Name: "ci"})
 
 	assert.Equal(t, errcode.ErrUserNotFound, errx.Translate(err))
-	got, err := secrets.List(ctx)
+	got, _, err := secrets.List(ctx, 20, 0)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }

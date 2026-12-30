@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Makes a new project from the committed state of this template, as `gonew`
-# does for a user, renames it, and runs its lint, tests and build.
+# does for a user, renames it, checks that generating its code changes
+# nothing, and runs its lint, tests and build.
 # Usage: scripts/check-instantiate.sh [target...]   (default: lint test build)
 set -euo pipefail
 
@@ -39,4 +40,11 @@ fi
 git init -q . # the linters and the build stamp expect a repository
 if [[ -d $root/bin ]]; then ln -s "$root/bin" bin; fi # the tools already built
 [[ $# -gt 0 ]] || set -- lint test build
+git add -A # what `make gen` must leave as it is
+make gen
+if ! git diff --exit-code || [[ -n $(git ls-files --others --exclude-standard) ]]; then
+  echo "make gen changes the new project" >&2
+  git status --short >&2
+  exit 1
+fi
 make "$@"

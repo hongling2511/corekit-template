@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 
+	"github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"github.com/hongling2511/corekit-template/internal/errcode"
@@ -34,16 +37,44 @@ type UserDBStore struct {
 
 func NewUserDBStore(tx *db.TxManager) *UserDBStore { return &UserDBStore{tx: tx} }
 
-func (s *UserDBStore) List(ctx context.Context) ([]model.User, error) {
-	var rows []userRow
-	if err := s.tx.Conn(ctx).Order("id").Find(&rows).Error; err != nil {
-		return nil, dbError(ctx, err, "list users")
+// userNameIndex is the unique index on users' names, ignoring case, as the
+// migrations name it.
+const userNameIndex = "uq_users_name"
+
+// violatesUserNameIndex reports whether err is the database refusing a name
+// another user has: a violation of userNameIndex, and of no other index.
+func violatesUserNameIndex(err error) bool {
+	// MySQL's ER_DUP_ENTRY names the index only at the end of its message,
+	// after the value, which is the caller's.
+	if me := (*mysql.MySQLError)(nil); errors.As(err, &me) {
+		return me.Number == 1062 && strings.HasSuffix(me.Message, userNameIndex+"'")
+	}
+	// PostgreSQL's unique_violation names it in a field of its own.
+	if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) {
+		return pe.Code == "23505" && pe.ConstraintName == userNameIndex
+	}
+	return false
+}
+
+// userWriteError is dbError for a statement that writes a user's name: one
+// already taken is errcode.ErrUserNameTaken.
+func userWriteError(ctx context.Context, err error, detail string) error {
+	if violatesUserNameIndex(err) {
+		return errcode.ErrUserNameTaken.Wrap(err, detail)
+	}
+	return dbError(ctx, err, detail)
+}
+
+func (s *UserDBStore) List(ctx context.Context, limit, offset int) ([]model.User, int, error) {
+	rows, total, err := listPage[userRow](s.tx.Conn(ctx), limit, offset)
+	if err != nil {
+		return nil, 0, dbError(ctx, err, "list users")
 	}
 	users := make([]model.User, len(rows))
 	for i, r := range rows {
 		users[i] = r.user()
 	}
-	return users, nil
+	return users, total, nil
 }
 
 func (s *UserDBStore) Get(ctx context.Context, id string) (model.User, error) {
@@ -62,18 +93,10 @@ func (s *UserDBStore) Get(ctx context.Context, id string) (model.User, error) {
 	return r.user(), nil
 }
 
-func (s *UserDBStore) NameTaken(ctx context.Context, name string) (bool, error) {
-	var rows []userRow
-	if err := s.tx.Conn(ctx).Where("name = ?", name).Limit(1).Find(&rows).Error; err != nil {
-		return false, dbError(ctx, err, "look up a user name")
-	}
-	return len(rows) > 0, nil
-}
-
 func (s *UserDBStore) Create(ctx context.Context, name string) (model.User, error) {
 	r := userRow{Name: name}
 	if err := s.tx.Conn(ctx).Create(&r).Error; err != nil {
-		return model.User{}, dbError(ctx, err, "create user")
+		return model.User{}, userWriteError(ctx, err, "create user")
 	}
 	return r.user(), nil
 }
@@ -86,7 +109,7 @@ func (s *UserDBStore) Update(ctx context.Context, u model.User) error {
 	conn := s.tx.Conn(ctx)
 	res := conn.Model(&userRow{ID: key}).Update("name", u.Name)
 	if res.Error != nil {
-		return dbError(ctx, res.Error, "update user "+u.ID)
+		return userWriteError(ctx, res.Error, "update user "+u.ID)
 	}
 	if res.RowsAffected > 0 {
 		return nil

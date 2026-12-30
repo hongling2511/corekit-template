@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"gorm.io/gorm"
+
 	"github.com/hongling2511/corekit/errx"
 )
 
@@ -13,6 +15,18 @@ import (
 func parseID(id string) (uint64, bool) {
 	key, err := strconv.ParseUint(id, 10, 64)
 	return key, err == nil && key > 0 && strconv.FormatUint(key, 10) == id
+}
+
+// listPage returns up to limit rows of R's table in the order of their IDs,
+// after the first offset, and how many rows the table has. The two are read
+// one after the other: rows added or deleted in between can show in one only.
+func listPage[R any](conn *gorm.DB, limit, offset int) (rows []R, total int, err error) {
+	var count int64
+	if err := conn.Model(new(R)).Count(&count).Error; err != nil {
+		return nil, 0, err
+	}
+	err = conn.Order("id").Limit(limit).Offset(offset).Find(&rows).Error
+	return rows, int(count), err
 }
 
 // dbError classifies a failed database call. When the call ended because

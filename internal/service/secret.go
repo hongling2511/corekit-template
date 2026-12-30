@@ -37,8 +37,11 @@ func NewSecretService(tx Transactor, users store.UserStore, secrets store.Secret
 	return &SecretService{tx: tx, users: users, secrets: secrets}
 }
 
-// List returns every secret in creation order.
-func (s *SecretService) List(ctx context.Context) ([]model.Secret, error) { return s.secrets.List(ctx) }
+// List returns up to limit secrets in creation order, after the first
+// offset, and how many there are in all.
+func (s *SecretService) List(ctx context.Context, limit, offset int) ([]model.Secret, int, error) {
+	return s.secrets.List(ctx, limit, offset)
+}
 
 // Get returns the secret with id, or errcode.ErrSecretNotFound.
 func (s *SecretService) Get(ctx context.Context, id string) (model.Secret, error) {
