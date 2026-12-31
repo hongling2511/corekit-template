@@ -2,40 +2,35 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strconv"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
-	"gorm.io/gorm"
 
 	"github.com/hongling2511/corekit-template/internal/errcode"
 	"github.com/hongling2511/corekit-template/internal/model"
+	"github.com/hongling2511/corekit-template/internal/store/internal/mysqldb"
 	"github.com/hongling2511/corekit/db"
 )
 
-// userRow is a row of the users table.
-type userRow struct {
-	ID           uint64 `gorm:"primaryKey"`
-	Name         string
-	PasswordHash string // a bcrypt hash; "" when the user has no password
-}
-
-func (userRow) TableName() string { return "users" }
-
-func (r userRow) user() model.User { return model.User{ID: strconv.FormatUint(r.ID, 10), Name: r.Name} }
-
 // UserDBStore is the UserStore over the database, MySQL or PostgreSQL
-// alike. It runs its statements on the connection tx.Conn gives, in the
-// caller's transaction if there is one. Database errors come back as
-// errx.ErrDatabase wrapping the cause (see dbError): the cause reaches the
-// log, never the response.
+// alike, with the queries of queries/<driver>/users.sql. They run in the
+// caller's transaction if there is one (see queries). Database errors come
+// back as errx.ErrDatabase wrapping the cause (see dbError): the cause
+// reaches the log, never the response.
 type UserDBStore struct {
 	tx *db.TxManager
 }
 
 func NewUserDBStore(tx *db.TxManager) *UserDBStore { return &UserDBStore{tx: tx} }
+
+// newUser returns the user with key id.
+func newUser(id uint64, name string) model.User {
+	return model.User{ID: strconv.FormatUint(id, 10), Name: name}
+}
 
 // userNameIndex is the unique index on users' names, ignoring case, as the
 // migrations name it.
@@ -66,15 +61,17 @@ func userWriteError(ctx context.Context, err error, detail string) error {
 }
 
 func (s *UserDBStore) List(ctx context.Context, limit, offset int) ([]model.User, int, error) {
-	rows, total, err := listPage[userRow](s.tx.Conn(ctx), limit, offset)
+	q := queries(ctx, s.tx)
+	// One after the other: rows added or deleted in between can show in one only.
+	total, err := q.CountUsers(ctx)
+	if err != nil {
+		return nil, 0, dbError(ctx, err, "count users")
+	}
+	rows, err := q.ListUsers(ctx, mysqldb.ListUsersParams{Limit: clamp32(limit), Offset: clamp32(offset)})
 	if err != nil {
 		return nil, 0, dbError(ctx, err, "list users")
 	}
-	users := make([]model.User, len(rows))
-	for i, r := range rows {
-		users[i] = r.user()
-	}
-	return users, total, nil
+	return convertRows(rows, func(r mysqldb.ListUsersRow) model.User { return newUser(r.ID, r.Name) }), int(total), nil
 }
 
 func (s *UserDBStore) Get(ctx context.Context, id string) (model.User, error) {
@@ -82,23 +79,22 @@ func (s *UserDBStore) Get(ctx context.Context, id string) (model.User, error) {
 	if !ok {
 		return model.User{}, errcode.ErrUserNotFound.Wrap(nil, "user "+id)
 	}
-	var r userRow
-	err := s.tx.Conn(ctx).Take(&r, key).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	r, err := queries(ctx, s.tx).GetUser(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
 		return model.User{}, errcode.ErrUserNotFound.Wrap(nil, "user "+id)
 	}
 	if err != nil {
 		return model.User{}, dbError(ctx, err, "get user "+id)
 	}
-	return r.user(), nil
+	return newUser(r.ID, r.Name), nil
 }
 
 func (s *UserDBStore) Create(ctx context.Context, name string) (model.User, error) {
-	r := userRow{Name: name}
-	if err := s.tx.Conn(ctx).Create(&r).Error; err != nil {
+	id, err := queries(ctx, s.tx).CreateUser(ctx, name)
+	if err != nil {
 		return model.User{}, userWriteError(ctx, err, "create user")
 	}
-	return r.user(), nil
+	return newUser(uint64(id), name), nil
 }
 
 func (s *UserDBStore) Update(ctx context.Context, u model.User) error {
@@ -106,22 +102,12 @@ func (s *UserDBStore) Update(ctx context.Context, u model.User) error {
 	if !ok {
 		return errcode.ErrUserNotFound.Wrap(nil, "user "+u.ID)
 	}
-	conn := s.tx.Conn(ctx)
-	res := conn.Model(&userRow{ID: key}).Update("name", u.Name)
-	if res.Error != nil {
-		return userWriteError(ctx, res.Error, "update user "+u.ID)
-	}
-	if res.RowsAffected > 0 {
-		return nil
-	}
-	// MySQL reports zero rows affected both for a missing row and for an
-	// unchanged one (PostgreSQL counts the unchanged one): tell them apart.
-	err := conn.Select("id").Take(&userRow{}, key).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return errcode.ErrUserNotFound.Wrap(nil, "user "+u.ID)
-	}
+	n, err := queries(ctx, s.tx).UpdateUserName(ctx, mysqldb.UpdateUserNameParams{Name: u.Name, ID: key})
 	if err != nil {
-		return dbError(ctx, err, "update user "+u.ID)
+		return userWriteError(ctx, err, "update user "+u.ID)
+	}
+	if n == 0 { // on MySQL too: db counts the rows matched, not those changed
+		return errcode.ErrUserNotFound.Wrap(nil, "user "+u.ID)
 	}
 	return nil
 }
@@ -131,11 +117,11 @@ func (s *UserDBStore) Delete(ctx context.Context, id string) error {
 	if !ok {
 		return errcode.ErrUserNotFound.Wrap(nil, "user "+id)
 	}
-	res := s.tx.Conn(ctx).Delete(&userRow{}, key)
-	if res.Error != nil {
-		return dbError(ctx, res.Error, "delete user "+id)
+	n, err := queries(ctx, s.tx).DeleteUser(ctx, key)
+	if err != nil {
+		return dbError(ctx, err, "delete user "+id)
 	}
-	if res.RowsAffected == 0 {
+	if n == 0 {
 		return errcode.ErrUserNotFound.Wrap(nil, "user "+id)
 	}
 	return nil
@@ -146,21 +132,12 @@ func (s *UserDBStore) SetPasswordHash(ctx context.Context, userID, hash string) 
 	if !ok {
 		return errcode.ErrUserNotFound.Wrap(nil, "user "+userID)
 	}
-	conn := s.tx.Conn(ctx)
-	res := conn.Model(&userRow{ID: key}).Update("password_hash", hash)
-	if res.Error != nil {
-		return dbError(ctx, res.Error, "set password of user "+userID)
-	}
-	if res.RowsAffected > 0 {
-		return nil
-	}
-	// As in Update: zero rows also for an unchanged row on MySQL.
-	err := conn.Select("id").Take(&userRow{}, key).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return errcode.ErrUserNotFound.Wrap(nil, "user "+userID)
-	}
+	n, err := queries(ctx, s.tx).SetUserPasswordHash(ctx, mysqldb.SetUserPasswordHashParams{PasswordHash: hash, ID: key})
 	if err != nil {
 		return dbError(ctx, err, "set password of user "+userID)
+	}
+	if n == 0 {
+		return errcode.ErrUserNotFound.Wrap(nil, "user "+userID)
 	}
 	return nil
 }
@@ -170,13 +147,12 @@ func (s *UserDBStore) PasswordHash(ctx context.Context, userID string) (string, 
 	if !ok {
 		return "", errcode.ErrUserNotFound.Wrap(nil, "user "+userID)
 	}
-	var r userRow
-	err := s.tx.Conn(ctx).Select("password_hash").Take(&r, key).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	hash, err := queries(ctx, s.tx).GetUserPasswordHash(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", errcode.ErrUserNotFound.Wrap(nil, "user "+userID)
 	}
 	if err != nil {
 		return "", dbError(ctx, err, "get password of user "+userID)
 	}
-	return r.PasswordHash, nil
+	return hash, nil
 }

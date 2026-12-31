@@ -28,4 +28,6 @@
 | `openapi.go`、`openapi_test.go`、`openapi.json` | `internal/handler/{openapi,openapi_test}.go`、`api/openapi.json`；注释里的 `User` 等写作 `model.User` |
 | `sdk/`、`gen-openapi.sh` | `sdk/`、`scripts/gen-openapi.sh` |
 | `migrations/` | `migrations/`，SQL 相同，只有注释不同 |
+| `queries/`、`queries.go`、`sqlc.yaml` | `internal/store/queries/`（SQL 相同）、`internal/store/queries.go`、`sqlc.yaml` |
+| `internal/{mysqldb,pgdb}`（生成的） | `internal/store/internal/{mysqldb,pgdb}`，由 `make gen` 生成，不用移植；放在这里，编译器就只允许 store 引用 |
 | `demo_*.go`、`user_grpc.go`、`proto/`、`gen/`、客户端命令行 `cmd/samplectl`，以及 `token`、`labels`、`served_by` | 不带入模板 |

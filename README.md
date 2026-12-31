@@ -64,7 +64,7 @@ curl -s localhost:8080/login -H 'Content-Type: application/json' -d '{"user_id":
 | `internal/bootstrap` | 组装：选项、各子命令、依赖的构造与注入 |
 | `internal/handler` | HTTP 适配；`gin.Context` 到此为止 |
 | `internal/service` | 业务逻辑与事务边界；不认识 HTTP 和数据库 |
-| `internal/store` | 数据接口与数据库实现；`fake` 是内存实现，`mock` 由接口生成 |
+| `internal/store` | 数据接口与数据库实现；`queries` 是手写的 SQL，`internal` 是 sqlc 由它生成的代码；`fake` 是内存实现，`mock` 由接口生成 |
 | `internal/model` | 各层之间传递的结构体 |
 | `internal/task`、`internal/job` | 异步任务、定时任务 |
 | `internal/errcode` | 业务错误码（`11xxxx` 起） |
@@ -78,14 +78,22 @@ handler → service → store 的方向由 `make lint` 检查。
 
 ## 加一个功能
 
-1. `migrations/` 加迁移（两种数据库各一份；只用一种就删掉另一个目录）。
-2. `internal/model` 加结构体，`internal/store` 加接口与数据库实现，`internal/store/fake` 加内存实现。
-3. `internal/service` 写逻辑，用 fake 做单元测试；`internal/errcode` 加错误码后运行 `make gen`。
-4. `internal/handler` 加路由，在 `internal/bootstrap/serve.go` 里接上。列表接口用 `httpx.BindPage` 读取 `page` 和 `page_size`（默认 20，最大 100），用 `httpx.List` 答当前页和总数。
-5. 给处理函数写接口注释，写法照 `internal/handler/user.go`：`@ID` 是 SDK 的方法名；`@Failure` 写状态码与“错误码 说明”；请求和响应结构体用 `// @name` 命名。运行 `make gen`，更新 `api/openapi.json` 和 `sdk/`，一并提交。漏写或写错路径、错误码时测试会失败；新的 handler 类型要加进 `internal/handler/openapi_test.go` 的列表。
-6. 按角色鉴权按路径放行：`admin` 默认可访问全部路径，其它角色要加规则。
+1. `migrations/` 加迁移（两种数据库各一份；只用一种见[只用一种数据库](#只用一种数据库)）。
+2. `internal/store/queries/` 写 SQL（两种数据库各一份，查询名、参数和列要一致），运行 `make gen`，sqlc 会对照迁移检查并生成 Go 代码。PostgreSQL 的主键和外键是 `NUMERIC(20)`，新表的这些列要加进 `sqlc.yaml` 的 `overrides`，否则生成字符串。
+3. `internal/model` 加结构体，`internal/store` 加接口与数据库实现，`internal/store/fake` 加内存实现。数据库实现通过 `queries(ctx, s.tx)` 调用生成的方法，自动加入调用方的事务；方法有参数结构体、返回行或新 ID 时，在 `internal/store/queries.go` 的 `pgQueries` 里加一个转换，漏了就不能编译。
+4. `internal/service` 写逻辑，用 fake 做单元测试；`internal/errcode` 加错误码后运行 `make gen`。
+5. `internal/handler` 加路由，在 `internal/bootstrap/serve.go` 里接上。列表接口用 `httpx.BindPage` 读取 `page` 和 `page_size`（默认 20，最大 100），用 `httpx.List` 答当前页和总数。
+6. 给处理函数写接口注释，写法照 `internal/handler/user.go`：`@ID` 是 SDK 的方法名；`@Failure` 写状态码与“错误码 说明”；请求和响应结构体用 `// @name` 命名。运行 `make gen`，更新 `api/openapi.json` 和 `sdk/`，一并提交。漏写或写错路径、错误码时测试会失败；新的 handler 类型要加进 `internal/handler/openapi_test.go` 的列表。
+7. 按角色鉴权按路径放行：`admin` 默认可访问全部路径，其它角色要加规则。
 
 异步任务：在 `internal/task` 加类型名和处理函数，在 `bootstrap/worker.go` 的 `newWorker` 里注册。定时任务：在 `internal/job` 加函数，在 `bootstrap/cron.go` 的 `registerJobs` 和 `newScheduler` 里注册。
+
+## 只用一种数据库
+
+删掉另一种数据库的 `migrations/<数据库>`、`internal/store/queries/<数据库>` 和 `sqlc.yaml` 里的那一段，测试里也去掉它，然后运行 `make gen`。`internal/store/queries.go` 里：
+
+- **只留 MySQL：** 删掉 `pgQueries`，`queries` 直接返回 `mysqldb.New(tx.SQL(ctx))`。
+- **只留 PostgreSQL：** 同样删掉 `pgQueries`，返回 `pgdb.New(tx.SQL(ctx))`，并把 store 里的 `mysqldb` 换成 `pgdb`；新建方法返回的 ID 已是 `uint64`。
 
 ## 给其他服务调用
 

@@ -29,4 +29,4 @@ func main() {
 - `app.New` 的名字保持 `bootstrap.Name`：两边共用环境变量前缀，也共用 Redis 键，任务队列和定时任务的领取记录才对得上。
 - 迁移仍只由一个二进制负责。
 
-`bootstrap` 是一个包，所以新二进制仍会链接 gin 和 gorm。要让它更小，把 `worker.go` 和它需要的选项移到单独的包（例如 `internal/bootstrap/worker`），并只在选项里嵌入用得到的配置块。
+`bootstrap` 是一个包，所以新二进制仍会链接 gin 和两种数据库的驱动。要让它更小，把 `worker.go` 和它需要的选项移到单独的包（例如 `internal/bootstrap/worker`），并只在选项里嵌入用得到的配置块。

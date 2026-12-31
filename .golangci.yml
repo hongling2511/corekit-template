@@ -20,7 +20,7 @@ linters:
               desc: services take context.Context and plain structs
             - pkg: github.com/hongling2511/corekit/httpx
               desc: services take context.Context and plain structs
-            - pkg: gorm.io/
+            - pkg: database/sql
               desc: services reach the data through the store interfaces
             - pkg: github.com/hongling2511/corekit/db
               desc: services reach the data through the store interfaces
@@ -31,7 +31,7 @@ linters:
           files:
             - "**/internal/handler/*.go"
           deny:
-            - pkg: gorm.io/
+            - pkg: database/sql
               desc: handlers call services
             - pkg: github.com/hongling2511/corekit/db
               desc: handlers call services
