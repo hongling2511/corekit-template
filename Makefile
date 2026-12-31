@@ -5,6 +5,7 @@ GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION   := v1.10.0
 SWAG_VERSION          := v1.16.6
 OAPI_CODEGEN_VERSION  := v2.9.0
+SQLC_VERSION          := v1.31.1
 # corekit's converter from Swagger 2.0, which swag writes, to OpenAPI 3: a
 # module of its own, so its version is not that of corekit in go.mod.
 OPENAPI3_VERSION      := v0.0.0-20261225020200-df6c8c0f1aa2
@@ -16,6 +17,7 @@ GOLANGCI_LINT := $(BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
 GOVULNCHECK   := $(BIN)/govulncheck-$(GOVULNCHECK_VERSION)/govulncheck
 SWAG          := $(BIN)/swag-$(SWAG_VERSION)/swag
 OAPI_CODEGEN  := $(BIN)/oapi-codegen-$(OAPI_CODEGEN_VERSION)/oapi-codegen
+SQLC          := $(BIN)/sqlc-$(SQLC_VERSION)/sqlc
 OPENAPI3      := $(BIN)/openapi3-$(OPENAPI3_VERSION)/openapi3
 
 .PHONY: build test lint gen run docker manifests up down
@@ -33,9 +35,12 @@ lint: $(GOLANGCI_LINT) $(GOVULNCHECK)
 	$(GOVULNCHECK) ./...
 
 # The OpenAPI document (api/) and the Go SDK (sdk/) from the annotations on
-# the handlers, then the store mock and docs/errcodes.md.
-gen: $(SWAG) $(OPENAPI3) $(OAPI_CODEGEN)
+# the handlers, the database queries (sqlc.yaml), then the store mock and
+# docs/errcodes.md.
+gen: $(SWAG) $(OPENAPI3) $(OAPI_CODEGEN) $(SQLC)
 	SWAG=$(SWAG) OPENAPI3=$(OPENAPI3) OAPI_CODEGEN=$(OAPI_CODEGEN) sh scripts/gen-openapi.sh
+	rm -rf internal/store/internal # sqlc leaves the code of a deleted file
+	$(SQLC) generate
 	go generate ./...
 
 # MySQL and Redis for `make run`, on local ports.
@@ -71,6 +76,9 @@ $(SWAG):
 
 $(OAPI_CODEGEN):
 	GOBIN=$(dir $@) go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION)
+
+$(SQLC):
+	GOBIN=$(dir $@) go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
 $(OPENAPI3):
 	GOBIN=$(dir $@) go install github.com/hongling2511/corekit/tools/openapi3@$(OPENAPI3_VERSION)

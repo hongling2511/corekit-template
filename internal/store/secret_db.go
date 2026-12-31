@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"strconv"
@@ -11,10 +12,10 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
-	"gorm.io/gorm"
 
 	"github.com/hongling2511/corekit-template/internal/errcode"
 	"github.com/hongling2511/corekit-template/internal/model"
+	"github.com/hongling2511/corekit-template/internal/store/internal/mysqldb"
 	"github.com/hongling2511/corekit/db"
 )
 
@@ -37,39 +38,33 @@ func violatesSecretUserFK(err error) bool {
 	return false
 }
 
-// secretRow is a row of the secrets table.
-type secretRow struct {
-	ID         uint64 `gorm:"primaryKey"`
-	UserID     uint64
-	Name       string
-	SigningKey string
-}
-
-func (secretRow) TableName() string { return "secrets" }
-
-func (r secretRow) secret() model.Secret {
-	return model.Secret{ID: strconv.FormatUint(r.ID, 10), UserID: strconv.FormatUint(r.UserID, 10), Name: r.Name}
-}
-
-// SecretDBStore is the SecretStore over the database, MySQL or PostgreSQL alike. It runs its statements on
-// the connection tx.Conn gives, in the caller's transaction if there is
-// one. Database errors come back as in UserDBStore.
+// SecretDBStore is the SecretStore over the database, MySQL or PostgreSQL
+// alike, with the queries of queries/<driver>/secrets.sql. They run in the
+// caller's transaction if there is one (see queries). Database errors come
+// back as in UserDBStore.
 type SecretDBStore struct {
 	tx *db.TxManager
 }
 
 func NewSecretDBStore(tx *db.TxManager) *SecretDBStore { return &SecretDBStore{tx: tx} }
 
+// newSecret returns the secret with key id of the user with key userID.
+func newSecret(id, userID uint64, name string) model.Secret {
+	return model.Secret{ID: strconv.FormatUint(id, 10), UserID: strconv.FormatUint(userID, 10), Name: name}
+}
+
 func (s *SecretDBStore) List(ctx context.Context, limit, offset int) ([]model.Secret, int, error) {
-	rows, total, err := listPage[secretRow](s.tx.Conn(ctx), limit, offset)
+	q := queries(ctx, s.tx)
+	// One after the other: rows added or deleted in between can show in one only.
+	total, err := q.CountSecrets(ctx)
+	if err != nil {
+		return nil, 0, dbError(ctx, err, "count secrets")
+	}
+	rows, err := q.ListSecrets(ctx, mysqldb.ListSecretsParams{Limit: clamp32(limit), Offset: clamp32(offset)})
 	if err != nil {
 		return nil, 0, dbError(ctx, err, "list secrets")
 	}
-	secrets := make([]model.Secret, len(rows))
-	for i, r := range rows {
-		secrets[i] = r.secret()
-	}
-	return secrets, total, nil
+	return convertRows(rows, func(r mysqldb.ListSecretsRow) model.Secret { return newSecret(r.ID, r.UserID, r.Name) }), int(total), nil
 }
 
 func (s *SecretDBStore) Get(ctx context.Context, id string) (model.Secret, error) {
@@ -77,15 +72,14 @@ func (s *SecretDBStore) Get(ctx context.Context, id string) (model.Secret, error
 	if !ok {
 		return model.Secret{}, errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
-	var r secretRow
-	err := s.tx.Conn(ctx).Take(&r, key).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	r, err := queries(ctx, s.tx).GetSecret(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
 		return model.Secret{}, errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
 	if err != nil {
 		return model.Secret{}, dbError(ctx, err, "get secret "+id)
 	}
-	return r.secret(), nil
+	return newSecret(r.ID, r.UserID, r.Name), nil
 }
 
 func (s *SecretDBStore) Create(ctx context.Context, userID, name string) (model.Secret, error) {
@@ -93,16 +87,17 @@ func (s *SecretDBStore) Create(ctx context.Context, userID, name string) (model.
 	if !ok {
 		return model.Secret{}, errcode.ErrUserNotFound.Wrap(nil, "user "+userID)
 	}
-	r := secretRow{UserID: owner, Name: name, SigningKey: newSigningKey()}
-	if err := s.tx.Conn(ctx).Create(&r).Error; err != nil {
+	signingKey := newSigningKey()
+	id, err := queries(ctx, s.tx).CreateSecret(ctx, mysqldb.CreateSecretParams{UserID: owner, Name: name, SigningKey: signingKey})
+	if err != nil {
 		// The user's row is gone: deleted, maybe, since the caller checked.
 		if violatesSecretUserFK(err) {
 			return model.Secret{}, errcode.ErrUserNotFound.Wrap(err, "user "+userID)
 		}
 		return model.Secret{}, dbError(ctx, err, "create secret")
 	}
-	created := r.secret()
-	created.Key = r.SigningKey // shown once, at creation
+	created := newSecret(uint64(id), owner, name)
+	created.Key = signingKey // shown once, at creation
 	return created, nil
 }
 
@@ -121,9 +116,8 @@ func (s *SecretDBStore) SigningKey(ctx context.Context, id string, now time.Time
 	if !ok {
 		return "", "", errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
-	var r secretRow
-	err = s.tx.Conn(ctx).Where("signing_key <> '' AND (expires_at IS NULL OR expires_at > ?)", now).Take(&r, pk).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	r, err := queries(ctx, s.tx).GetSigningKey(ctx, mysqldb.GetSigningKeyParams{ID: pk, ExpiresAt: sql.NullTime{Time: now, Valid: true}})
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
 	if err != nil {
@@ -137,21 +131,12 @@ func (s *SecretDBStore) Rename(ctx context.Context, id, name string) error {
 	if !ok {
 		return errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
-	conn := s.tx.Conn(ctx)
-	res := conn.Model(&secretRow{ID: key}).Update("name", name)
-	if res.Error != nil {
-		return dbError(ctx, res.Error, "rename secret "+id)
-	}
-	if res.RowsAffected > 0 {
-		return nil
-	}
-	// Zero rows affected: a missing row, or an unchanged one.
-	err := conn.Select("id").Take(&secretRow{}, key).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
-	}
+	n, err := queries(ctx, s.tx).RenameSecret(ctx, mysqldb.RenameSecretParams{Name: name, ID: key})
 	if err != nil {
 		return dbError(ctx, err, "rename secret "+id)
+	}
+	if n == 0 {
+		return errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
 	return nil
 }
@@ -161,20 +146,20 @@ func (s *SecretDBStore) Delete(ctx context.Context, id string) error {
 	if !ok {
 		return errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
-	res := s.tx.Conn(ctx).Delete(&secretRow{}, key)
-	if res.Error != nil {
-		return dbError(ctx, res.Error, "delete secret "+id)
+	n, err := queries(ctx, s.tx).DeleteSecret(ctx, key)
+	if err != nil {
+		return dbError(ctx, err, "delete secret "+id)
 	}
-	if res.RowsAffected == 0 {
+	if n == 0 {
 		return errcode.ErrSecretNotFound.Wrap(nil, "secret "+id)
 	}
 	return nil
 }
 
 func (s *SecretDBStore) DeleteExpired(ctx context.Context, now time.Time) (int64, error) {
-	res := s.tx.Conn(ctx).Where("expires_at <= ?", now).Delete(&secretRow{})
-	if res.Error != nil {
-		return 0, dbError(ctx, res.Error, "delete expired secrets")
+	n, err := queries(ctx, s.tx).DeleteExpiredSecrets(ctx, sql.NullTime{Time: now, Valid: true})
+	if err != nil {
+		return 0, dbError(ctx, err, "delete expired secrets")
 	}
-	return res.RowsAffected, nil
+	return n, nil
 }

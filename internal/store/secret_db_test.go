@@ -3,11 +3,13 @@ package store
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/hongling2511/corekit-template/internal/errcode"
+	"github.com/hongling2511/corekit-template/internal/model"
 	"github.com/hongling2511/corekit-template/migrations"
 	"github.com/hongling2511/corekit/db"
 	"github.com/hongling2511/corekit/errx"
@@ -65,10 +67,33 @@ func TestSecretDBStore(t *testing.T) {
 				require.NoError(t, err)
 				assert.Empty(t, all)
 			})
+			t.Run("reads, renames and deletes a secret whose keys are past the signed 64-bit range", func(t *testing.T) {
+				tx, _, secrets := newStores(t)
+				const id = "18446744073709551615"
+				for _, stmt := range []string{
+					"INSERT INTO users (id, name) VALUES (" + id + ", 'ada')",
+					"INSERT INTO secrets (id, user_id, name, signing_key) VALUES (" + id + ", " + id + ", 'default', 'key')",
+				} {
+					_, err := tx.SQL(ctx).ExecContext(ctx, stmt)
+					require.NoError(t, err)
+				}
+
+				require.NoError(t, secrets.Rename(ctx, id, "ci"))
+				got, err := secrets.Get(ctx, id)
+				require.NoError(t, err)
+				assert.Equal(t, model.Secret{ID: id, UserID: id, Name: "ci"}, got)
+				userID, _, err := secrets.SigningKey(ctx, id, time.Now())
+				require.NoError(t, err)
+				assert.Equal(t, id, userID)
+				require.NoError(t, secrets.Delete(ctx, id))
+				_, err = secrets.Get(ctx, id)
+				assert.ErrorIs(t, err, errcode.ErrSecretNotFound)
+			})
 			t.Run("reports another foreign key's refusal as the database error code", func(t *testing.T) {
 				tx, users, secrets := newStores(t)
 				for _, stmt := range d.otherFK {
-					require.NoError(t, tx.Conn(ctx).Exec(stmt).Error)
+					_, err := tx.SQL(ctx).ExecContext(ctx, stmt)
+					require.NoError(t, err)
 				}
 				ada, err := users.Create(ctx, "ada")
 				require.NoError(t, err)
